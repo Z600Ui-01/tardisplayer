@@ -20,11 +20,12 @@ document.getElementById('screenshotBtn').addEventListener('click', () => {
         scale: 2,
         useCORS: true,
         logging: false,
-        allowTaint: true
-    }).then(c => {
+        allowTaint: true,
+        onclone: (doc, el) => el.classList.add('is-capturing') // 캡처 전용 버튼 모양 (key.css)
+    }).then(async c => {
         target.style.border = originalBorder;
         const defaultName = 'capture_' + Date.now();
-        const fileName = prompt('파일명을 입력하세요', defaultName);
+        const fileName = await openDialog('fileName', { name: defaultName, ext: '.png' });
         if (fileName === null) return;
         const link = document.createElement('a');
         link.download = (fileName || defaultName) + '.png';
@@ -32,7 +33,7 @@ document.getElementById('screenshotBtn').addEventListener('click', () => {
         link.click();
     }).catch(() => {
         target.style.border = originalBorder;
-        alert('캡처에 실패했습니다. 브라우저를 확인해주세요.');
+        openDialog('captureFailed');
     });
 });
 
@@ -47,7 +48,6 @@ const btnPlay = document.getElementById('btnPlay');
 const playIcon = document.getElementById('playIcon');
 const btnBack = document.getElementById('btnBack');
 const btnFwd = document.getElementById('btnFwd');
-const titleText = document.getElementById('titleText');
 const audioInput = document.getElementById('audioInput');
 const audioIcon = document.getElementById('audioIcon');
 const captureIcon = document.getElementById('captureIcon');
@@ -408,7 +408,7 @@ async function transcribeAll(files) {
 
     // 2. 범인이 있다면 즉시 중단하고 안내
     if (oversizedFiles.length > 0) {
-        alert(`🚨 타디스 과부하 발생!\n\n다음 파일이 OpenAI 제한(25MB)을 초과했습니다:\n- ${oversizedFiles.join('\n- ')}\n\n파일을 20MB 이하로 쪼개서 다시 업로드해주세요!`);
+        await openDialog('tooLarge', { files: oversizedFiles });
         
         // 🚨 이름표를 붙여서 에러 던지기! (아래 catch 블록이 알아볼 수 있게)
         throw new Error("FILE_TOO_LARGE"); 
@@ -418,7 +418,7 @@ async function transcribeAll(files) {
     let offset = 0;
 
     for (let i = 0; i < files.length; i++) {
-        setTitle('STT ' + (i + 1) + '/' + files.length + '...');
+        setStatus('Listening ' + (i + 1) + '/' + files.length, i / files.length);
         const subs = await transcribeTrack(files[i], offset);
         allSubs = allSubs.concat(subs);
 
@@ -432,7 +432,7 @@ async function transcribeAll(files) {
         // }
     }
 
-    setTitle('STT COMPLETE');
+    setStatus('Listening Complete', 1);
     return allSubs;
 }
 
@@ -456,7 +456,7 @@ async function translateSubtitles(subs) {
         const numberedLines = batch.map((s, j) => (i + j + 1) + '|' + s.text).join('\n---\n');
         const expectedCount = batch.length;
 
-        setTitle('TRANSLATING ' + (i + 1) + '-' + Math.min(i + batchSize, subs.length) + '/' + subs.length + '...');
+        setStatus('Translating ' + (i + 1) + '-' + Math.min(i + batchSize, subs.length) + '/' + subs.length, i / subs.length);
 
         let attempts = 0;
         let success = false;
@@ -556,7 +556,7 @@ async function translateSubtitles(subs) {
         for (let i = 0; i < missed.length; i += batchSize) {
             const batch = missed.slice(i, i + batchSize);
             const numberedLines = batch.map(s => (subs.indexOf(s) + 1) + '|' + s.text).join('\n---\n');
-            setTitle('RETRY ' + (i + 1) + '-' + Math.min(i + batchSize, missed.length) + '/' + missed.length + ' REMAINING...');
+            setStatus('Retrying ' + (i + 1) + '-' + Math.min(i + batchSize, missed.length) + '/' + missed.length, i / missed.length);
             try {
                 const res = await fetch('https://api.anthropic.com/v1/messages', {
                     method: 'POST',
@@ -601,24 +601,23 @@ let openaiKey = '';
 let anthropicKey = '';
 
 // ── 커스텀 API 키 모달 로직 ──
-const apiModal = document.getElementById('apiModal');
+const apiModal = createSettingsDialog('apiModal');
 const openaiInput = document.getElementById('openaiInput');
 const anthropicInput = document.getElementById('anthropicInput');
 const localUrlInput = document.getElementById('localUrlInput');
-const btnCancelApi = document.getElementById('btnCancelApi');
 const btnConfirmApi = document.getElementById('btnConfirmApi');
-const keyIcon = document.querySelector('.key-icon');
+const keyBtn = document.getElementById('keyBtn');
+
+// 선택한 엔진에 맞는 입력창만 보여주기
+function showSttFields(engine) {
+    document.getElementById('openaiGroup').hidden = engine !== 'openai';
+    document.getElementById('localGroup').hidden = engine !== 'local';
+}
 
 // 라디오 버튼 이벤트 (UI 토글)
 document.querySelectorAll('input[name="sttEngine"]').forEach(radio => {
     radio.addEventListener('change', (e) => {
-        if (e.target.value === 'openai') {
-            document.getElementById('openaiGroup').style.display = 'flex';
-            document.getElementById('localGroup').style.display = 'none';
-        } else {
-            document.getElementById('openaiGroup').style.display = 'none';
-            document.getElementById('localGroup').style.display = 'flex';
-        }
+        showSttFields(e.target.value);
     });
 });
 
@@ -630,29 +629,20 @@ function openApiModal() {
     document.querySelector(`input[name="sttEngine"][value="${sttEngine}"]`).checked = true;
     
     // 모달 열 때 현재 설정된 엔진에 맞게 UI 표시
-    document.getElementById('openaiGroup').style.display = sttEngine === 'openai' ? 'flex' : 'none';
-    document.getElementById('localGroup').style.display = sttEngine === 'local' ? 'flex' : 'none';
+    showSttFields(sttEngine);
     
-    apiModal.classList.add('active');
+    showSettingsDialog(apiModal);
 }
 
 // 모달 닫기
 function closeApiModal() {
-    apiModal.classList.remove('active');
+    apiModal.close();
 }
 
 // 열쇠 버튼 누르면 모달 열림
-document.getElementById('keyBtn').addEventListener('click', openApiModal);
+keyBtn.addEventListener('click', openApiModal);
 
-// 취소 버튼 누르면 닫힘
-btnCancelApi.addEventListener('click', closeApiModal);
-
-// 모달 바깥쪽(어두운 배경) 클릭해도 닫히게 설정
-apiModal.addEventListener('click', (e) => {
-    if (e.target === apiModal) closeApiModal();
-});
-
-// 확인 버튼 누르면 변수에 키 저장 & 열쇠 아이콘 파란색 점등
+// 확인 버튼 누르면 변수에 키 저장 & 열쇠 아래 불빛 켜기
 btnConfirmApi.addEventListener('click', () => {
     sttEngine = document.querySelector('input[name="sttEngine"]:checked').value;
     openaiKey = openaiInput.value.trim();
@@ -660,49 +650,83 @@ btnConfirmApi.addEventListener('click', () => {
     localWhisperUrl = localUrlInput.value.trim();
     
     const isSttReady = sttEngine === 'openai' ? openaiKey : localWhisperUrl;
-    if (isSttReady || anthropicKey) {
-        keyIcon.style.background = 'var(--light-blue)';
-    } else {
-        keyIcon.style.background = 'transparent';
-    }
+    keyBtn.classList.toggle('is-on', Boolean(isSttReady || anthropicKey));
     
     closeApiModal();
     updateWaitingMessage();
 });
 
-const titleSpan = document.getElementById('titleSpan');
-
 let tracks = [];
 let currentTrack = 0;
 let mergedAudioUrl = null;
 
-function checkMarquee() {
-    const container = titleText;
-    const span = titleSpan;
-    span.style.paddingLeft = '0';
-    container.classList.remove('scrolling');
-    if (span.scrollWidth > container.clientWidth) {
-        span.style.paddingLeft = '40%';
-        container.classList.add('scrolling');
-    }
-}
+// ── 헤더 제목 ──
+// setTitle  : 에피소드 제목. 칸보다 길면 옆으로 흐름
+// setStatus : 진행 상황. 숫자를 읽어야 하므로 흐르지 않고, 밑줄이 진행 막대가 됨
+const titleCell = document.getElementById('titleCell');
+const titleLine = document.getElementById('titleLine');
+const titleText = document.getElementById('titleText');
+const titleSub = document.getElementById('titleSub');
+const titleProgress = document.getElementById('titleProgress');
+const ROLL_SPEED = 40; // 1초에 흐르는 거리(px)
+let episodeTitle = '';
 
 function setTitle(text) {
-    titleSpan.textContent = text;
-    checkMarquee();
+    episodeTitle = text;
+    showTitle(text, '', 0);
+}
+
+function setStatus(text, ratio = 0) {
+    showTitle(text, episodeTitle, ratio);
+}
+
+function showTitle(text, sub, ratio) {
+    titleText.textContent = text;
+    titleText.classList.remove('is-idle');
+    titleSub.textContent = sub;
+    titleCell.title = text;
+    titleCell.classList.toggle('is-status', sub !== '');
+    titleProgress.style.width = Math.min(1, ratio) * 100 + '%';
+    rollTitle();
+}
+
+function rollTitle() {
+    titleLine.querySelectorAll('.roll-copy').forEach(el => el.remove());
+    titleLine.classList.remove('is-rolling');
+    if (titleSub.textContent || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (titleText.scrollWidth <= titleText.clientWidth) return;
+
+    // 제목 뒤에 네모와 같은 제목을 하나 더 붙여 끊기지 않고 이어지게 함
+    titleLine.classList.add('is-rolling');
+    const mark = document.createElement('span');
+    mark.className = 'roll-mark roll-copy';
+    const copy = document.createElement('span');
+    copy.className = 'title-text roll-copy';
+    copy.textContent = titleText.textContent;
+    copy.setAttribute('aria-hidden', 'true');
+    titleLine.append(mark, copy);
+    const far = copy.offsetLeft - titleText.offsetLeft;
+    titleLine.style.setProperty('--roll-far', -far + 'px');
+    titleLine.style.setProperty('--roll-time', far / ROLL_SPEED / 0.9 + 's'); // 앞 10%는 멈춰 있는 시간
+}
+
+// 무엇을 불러왔는지 표시
+function updateChecks() {
+    document.getElementById('checkAudio').classList.toggle('is-loaded', audioLoaded);
+    document.getElementById('checkSrt').classList.toggle('is-loaded', subtitles.length > 0);
 }
 
 async function mergeAudioFiles(files) {
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     const buffers = [];
     for (let i = 0; i < files.length; i++) {
-        setTitle('DECODING TRACK ' + (i + 1) + '/' + files.length + '...');
+        setStatus('Decoding Track ' + (i + 1) + '/' + files.length, i / files.length);
         await new Promise(r => setTimeout(r, 50));
         const arrayBuf = await files[i].arrayBuffer();
         const decoded = await audioCtx.decodeAudioData(arrayBuf);
         buffers.push(decoded);
     }
-    setTitle('MERGING ' + files.length + ' TRACKS...');
+    setStatus('Merging ' + files.length + ' Tracks', 1);
     await new Promise(r => setTimeout(r, 50));
     const totalLength = buffers.reduce((sum, b) => sum + b.length, 0);
     const sampleRate = buffers[0].sampleRate;
@@ -716,7 +740,7 @@ async function mergeAudioFiles(files) {
         offset += buf.length;
     }
     audioCtx.close();
-    setTitle('CONVERTING...');
+    setStatus('Converting', 1);
     await new Promise(r => setTimeout(r, 50));
     const wavBlob = bufferToWav(merged);
     return URL.createObjectURL(wavBlob);
@@ -757,11 +781,17 @@ function bufferToWav(buffer) {
     return new Blob([out], { type: 'audio/wav' });
 }
 
-window.addEventListener('resize', checkMarquee);
-checkMarquee();
+window.addEventListener('resize', rollTitle);
+document.fonts.ready.then(rollTitle);
 
-let isPlaying = false;
 let audioLoaded = false;
+
+// 오디오를 불러오면 재생 버튼을 쓸 수 있게 함
+function enablePlayer() {
+    audioLoaded = true;
+    [btnBack, btnPlay, btnFwd].forEach(btn => { btn.disabled = false; });
+    updateChecks();
+}
 
 function fmt(s) {
     const m = Math.floor(s / 60);
@@ -777,29 +807,6 @@ function updateProgress() {
     timeCurrent.textContent = fmt(audio.currentTime);
 }
 
-// ── 커스텀 컨펌 모달 로직 (Promise 사용) ──
-const confirmModal = document.getElementById('confirmModal');
-const btnKeepSubtitles = document.getElementById('btnKeepSubtitles');
-const btnResetSubtitles = document.getElementById('btnResetSubtitles');
-
-function askToResetSubtitles() {
-    return new Promise((resolve) => {
-        confirmModal.classList.add('active'); // 모달 띄우기
-
-        // '초기화하기' 클릭 시
-        btnResetSubtitles.addEventListener('click', function onClickReset() {
-            confirmModal.classList.remove('active');
-            resolve(true); // true(초기화 승인) 반환
-        }, { once: true });
-
-        // '유지하기' 클릭 시
-        btnKeepSubtitles.addEventListener('click', function onClickKeep() {
-            confirmModal.classList.remove('active');
-            resolve(false); // false(유지) 반환
-        }, { once: true });
-    });
-}
-
 // ── 오디오 파일 로드 ──
 audioInput.addEventListener('change', async e => {
     const files = Array.from(e.target.files);
@@ -807,11 +814,13 @@ audioInput.addEventListener('change', async e => {
 
     if (subtitles.length > 0) {
         // 1. 초기화 여부 먼저 묻기
-        const shouldReset = await askToResetSubtitles(); 
-        
-        if (shouldReset) {
-            console.log('현재 미저장 상태인가요?:', isUnsaved); // 디버깅용 확인
+        const choice = await openDialog('newAudio');
+        if (choice === null) { // 창을 닫으면 오디오 불러오기 취소
+            e.target.value = '';
+            return;
+        }
 
+        if (choice === 'reset') {
             // 2. 초기화한다고 했는데, 아직 저장을 안 했다면 경고창 띄우기!
             if (isUnsaved) {
                 const action = await askToSaveSubtitles();
@@ -831,8 +840,8 @@ audioInput.addEventListener('change', async e => {
     files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     tracks = files;
     const name = files.length > 1
-        ? files[0].name.replace(/\.[^.]+$/, '').toUpperCase() + ' + ' + (files.length - 1) + 'TRACKS'
-        : files[0].name.replace(/\.[^.]+$/, '').toUpperCase();
+        ? files[0].name.replace(/\.[^.]+$/, '') + ' (' + files.length + ' Tracks)'
+        : files[0].name.replace(/\.[^.]+$/, '');
     setTitle(name);
     const cover = document.getElementById('coverImg');
     const outer = document.querySelector('.outer'); // 전체 배경 요소
@@ -903,12 +912,8 @@ audioInput.addEventListener('change', async e => {
                 outer.style.backgroundColor = 'var(--blue)';
                 outer.classList.remove('dark-bg');
             }
-            if (tag.tags.title) {
-                const t = tag.tags.title.toUpperCase();
-                const artist = tag.tags.artist ? ' - ' + tag.tags.artist.toUpperCase() : '';
-                setTitle(t + artist);
-            }
-            
+            // 파일이 하나면 파일 이름 대신 태그의 제목을 씀
+            if (tag.tags.title && files.length === 1) setTitle(tag.tags.title);
         },
         onError: () => {
             cover.style.backgroundImage = 'none';
@@ -918,86 +923,58 @@ audioInput.addEventListener('change', async e => {
         }
     });
     if (files.length > 1) {
-        setTitle('MERGING ' + files.length + ' TRACKS...');
         mergedAudioUrl = await mergeAudioFiles(files);
         audio.src = mergedAudioUrl;
-        audioLoaded = true;
+        enablePlayer();
         updateWaitingMessage();
         setTitle(name);
     } else {
         audio.src = URL.createObjectURL(files[0]);
-        audioLoaded = true;
+        enablePlayer();
         updateWaitingMessage();
     }
 });
 
 // ── 저장 경고 커스텀 모달 (Promise) ──
-function askToSaveSubtitles() {
-    return new Promise((resolve) => {
-        // 저장할 게 없으면 패스!
-        if (!isUnsaved || subtitles.length === 0) {
-            resolve('proceed');
-            return;
-        }
+async function askToSaveSubtitles() {
+    // 저장할 게 없으면 패스!
+    if (!isUnsaved || subtitles.length === 0) return 'proceed';
 
-        const modal = document.getElementById('saveWarningModal');
-        modal.classList.add('active');
-
-        // 깔끔하게 이벤트 정리하는 함수
-        const cleanup = () => modal.classList.remove('active');
-
-        // 1. 작업 취소 (아무것도 안 함)
-        document.getElementById('btnCancelWarning').onclick = () => {
-            cleanup();
-            resolve('cancel');
-        };
-
-        // 2. 저장 없이 삭제
-        document.getElementById('btnDiscardSubtitles').onclick = () => {
-            cleanup();
-            isUnsaved = false; // 폐기 완료
-            resolve('proceed');
-        };
-
-        // 3. 저장하기 (다운로드 창 띄우고 다음으로 진행)
-        document.getElementById('btnSaveAndProceed').onclick = () => {
-            cleanup();
-            const isSaved = exportSubtitles(); // 다운로드 실행
-            if (isSaved) {
-                resolve('proceed'); // 저장했으니 다음 단계 진행
-            } else {
-                resolve('cancel');  // 프롬프트 창에서 취소 눌렀으면 작업도 멈춤
-            }
-        };
-    });
+    const choice = await openDialog('unsaved');
+    if (choice === 'discard') {
+        isUnsaved = false; // 폐기 완료
+        return 'proceed';
+    }
+    if (choice === 'save') {
+        // 파일 이름 창에서 취소하면 작업도 멈춤
+        return (await exportSubtitles()) ? 'proceed' : 'cancel';
+    }
+    return 'cancel';
 }
 
 audio.addEventListener('loadedmetadata', () => {
     timeTotal.textContent = fmt(audio.duration);
-    timeCurrent.textContent = '0:00';
+    updateProgress(); // 진행바를 처음으로
 });
 
 audio.addEventListener('timeupdate', updateProgress);
 
-audio.addEventListener('ended', () => {
-    isPlaying = false;
-    playIcon.style.cssText = 'width:0;height:0;border-top:9px solid transparent;border-bottom:9px solid transparent;border-left:14px solid var(--cream);margin-left:3px;';
-});
+// 재생 버튼 모양은 오디오의 실제 상태를 따라감
+const playSvg = '<svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 1.5v15l14-7.5z"/></svg>';
+const pauseSvg = '<svg width="14" height="16" viewBox="0 0 14 16" fill="currentColor" aria-hidden="true"><path d="M1 0h4v16H1zM9 0h4v16H9z"/></svg>';
+function updatePlayKey() {
+    const playing = !audio.paused && !audio.ended;
+    btnPlay.classList.toggle('is-on', playing);
+    btnPlay.setAttribute('aria-label', playing ? '일시정지' : '재생');
+    playIcon.innerHTML = playing ? pauseSvg : playSvg;
+}
+['play', 'pause', 'ended', 'emptied'].forEach(type => audio.addEventListener(type, updatePlayKey));
+updatePlayKey();
 
 btnPlay.addEventListener('click', () => {
     if (!audioLoaded) return;
-    const icon = document.getElementById('playIcon');
-    if (isPlaying) {
-        audio.pause();
-        isPlaying = false;
-        icon.innerHTML = '';
-        icon.style.cssText = 'width:0;height:0;border-top:7px solid transparent;border-bottom:7px solid transparent;border-left:11px solid var(--cream);margin-left:2px;';
-    } else {
-        audio.play();
-        isPlaying = true;
-        icon.style.cssText = 'width:12px;height:14px;display:flex;gap:3px;align-items:stretch;margin:0;border:none;';
-        icon.innerHTML = '<span style="flex:1;background:var(--cream);"></span><span style="flex:1;background:var(--cream);"></span>';
-    }
+    if (audio.paused) audio.play().catch(updatePlayKey);
+    else audio.pause();
 });
 
 btnBack.addEventListener('click', () => {
@@ -1010,52 +987,63 @@ btnFwd.addEventListener('click', () => {
     audio.currentTime = Math.min(audio.duration, audio.currentTime + 10);
 });
 
-progressBar.addEventListener('click', e => {
-    if (!audioLoaded) return;
-    const rect = progressBar.getBoundingClientRect();
-    const pct = (e.clientX - rect.left) / rect.width;
-    audio.currentTime = pct * audio.duration;
-});
-
+// 진행바: 누른 곳으로 이동하고, 누른 채 끌 수도 있음
 let dragging = false;
-progressThumb.addEventListener('mousedown', e => { if (audioLoaded) dragging = true; e.preventDefault(); });
-window.addEventListener('mousemove', e => {
-    if (!dragging) return;
+function seekTo(e) {
+    if (!audio.duration) return;
     const rect = progressBar.getBoundingClientRect();
     const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     audio.currentTime = pct * audio.duration;
+    updateProgress();
+}
+progressBar.addEventListener('mousedown', e => {
+    if (!audioLoaded || e.button !== 0) return;
+    e.preventDefault();
+    dragging = true;
+    seekTo(e);
 });
+window.addEventListener('mousemove', e => { if (dragging) seekTo(e); });
 window.addEventListener('mouseup', () => { dragging = false; });
 
-document.querySelectorAll('.setting-option').forEach(opt => {
-    opt.addEventListener('click', () => {
-        const group = opt.dataset.group;
-        document.querySelectorAll(`.setting-option[data-group="${group}"]`).forEach(o => o.classList.remove('active'));
-        opt.classList.add('active');
-        if (group === 'speed') {
-            audio.playbackRate = parseFloat(opt.dataset.value);
-        }
-        if (group === 'subtitle') {
-            const mode = opt.dataset.value;
-            document.querySelectorAll('.subtitle-kr').forEach(el => {
-                el.style.display = (mode === 'en') ? 'none' : 'block';
-            });
-            document.querySelectorAll('.subtitle-en').forEach(el => {
-                el.style.display = (mode === 'kr') ? 'none' : 'block';
-            });
-        }
+// ── 사이드바 설정 ──
+function setKey(btn, on) {
+    btn.classList.toggle('is-on', on);
+    btn.setAttribute('aria-pressed', on);
+}
 
-        // 스포일러 모드 토글
-        if (group === 'spoiler') {
-            const area = document.querySelector('.subtitle-area');
-            if (opt.dataset.value === 'on') {
-                area.classList.add('spoiler-on');
-            } else {
-                area.classList.remove('spoiler-on');
-            }
+function applySubtitleMode() {
+    const mode = document.querySelector('.key[data-group="subtitle"].is-on').dataset.value;
+    document.querySelectorAll('.subtitle-kr').forEach(el => {
+        el.style.display = (mode === 'en') ? 'none' : 'block';
+    });
+    document.querySelectorAll('.subtitle-en').forEach(el => {
+        el.style.display = (mode === 'kr') ? 'none' : 'block';
+    });
+}
+
+// 자막 표시, 재생 속도: 하나를 누르면 나머지가 올라옴
+document.querySelectorAll('.key[data-group]').forEach(btn => {
+    btn.addEventListener('click', () => {
+        const group = btn.dataset.group;
+        document.querySelectorAll(`.key[data-group="${group}"]`).forEach(k => setKey(k, k === btn));
+        if (group === 'subtitle') applySubtitleMode();
+        if (group === 'speed') {
+            // defaultPlaybackRate도 바꿔야 새 오디오를 불러와도 속도가 유지됨
+            audio.defaultPlaybackRate = audio.playbackRate = parseFloat(btn.dataset.value);
         }
     });
 });
+
+// 스포일러 방지: 누를 때마다 켜고 끔
+const spoilerBtn = document.getElementById('spoilerBtn');
+spoilerBtn.addEventListener('click', () => {
+    const on = !spoilerBtn.classList.contains('is-on');
+    setKey(spoilerBtn, on);
+    document.querySelector('.subtitle-area').classList.toggle('spoiler-on', on);
+});
+
+// 마우스로 누른 버튼에는 포커스를 남기지 않음 (스페이스바가 항상 재생으로 동작하도록)
+document.querySelectorAll('.outer .key, .outer .dip').forEach(btn => btn.addEventListener('mousedown', e => e.preventDefault()));
 
 // ── SRT 파서 ──
 function parseSRT(text) {
@@ -1093,6 +1081,7 @@ let subtitles = [];
 
 function renderSubtitles(subs) {
     subtitles = subs;
+    updateChecks();
     const area = document.querySelector('.subtitle-area');
     area.innerHTML = '';
     area.style.justifyContent = '';
@@ -1131,13 +1120,7 @@ function renderSubtitles(subs) {
     area.appendChild(bottomSpacer);
 
     // 현재 자막 표시 설정 적용
-    const mode = document.querySelector('.setting-option[data-group="subtitle"].active').dataset.value;
-    area.querySelectorAll('.subtitle-kr').forEach(el => {
-        el.style.display = (mode === 'en') ? 'none' : 'block';
-    });
-    area.querySelectorAll('.subtitle-en').forEach(el => {
-        el.style.display = (mode === 'kr') ? 'none' : 'block';
-    });
+    applySubtitleMode();
 
     // 첫 번째 줄을 중앙으로
     const firstLine = area.querySelector('.subtitle-line');
@@ -1209,7 +1192,7 @@ function syncLoop() {
 requestAnimationFrame(syncLoop);
 
 // ── SRT 내보내기 ──
-function exportSubtitles() {
+async function exportSubtitles() {
     if (!subtitles.length) return false;
     let srt = '';
     subtitles.forEach((sub, i) => {
@@ -1221,7 +1204,7 @@ function exportSubtitles() {
     });
     const blob = new Blob([srt], { type: 'text/plain' });
     const defaultName = 'subtitles_' + Date.now();
-    const fileName = prompt('파일명을 입력하세요', defaultName);
+    const fileName = await openDialog('fileName', { name: defaultName, ext: '.srt' });
     
     // 취소 누르면 저장 실패로 간주
     if (fileName === null) return false; 
@@ -1262,7 +1245,7 @@ document.getElementById('srtInput').addEventListener('change', async e => {
             }
         } else {
             // 외부에서 불러온 자막은 일반 confirm 사용
-            const replace = confirm('기존 자막이 있습니다. 새 파일로 교체할까요?');
+            const replace = await openDialog('replaceSrt');
             if (!replace) {
                 e.target.value = '';
                 return;
@@ -1284,12 +1267,12 @@ document.getElementById('srtInput').addEventListener('change', async e => {
 async function runSubtitleGeneration() {
     // 1. 방어 로직 : 오디오 파일이 없거나 키가 없으면 튕겨냄
     if (!audioLoaded || !tracks.length) {
-        alert('먼저 오디오 파일(AUDIO)을 업로드해주세요!');
+        openDialog('needAudio');
         return;
     }
     const isSttReady = sttEngine === 'openai' ? openaiKey : localWhisperUrl;
     if (!isSttReady || !anthropicKey) {
-        alert('우측 상단의 열쇠 버튼을 눌러 API 키 또는 로컬 서버 URL을 먼저 설정해주세요!');
+        if (await openDialog('needKey')) openApiModal();
         return;
     }
 
@@ -1297,7 +1280,7 @@ async function runSubtitleGeneration() {
     // 2. 이미 자막이 있을 경우 경고
     let runSTT = true;
     if (subtitles.length) {
-        runSTT = confirm('이미 자막이 있습니다. 새로 번역을 돌릴까요?\n(진행 시 기존 자막은 삭제되고 토큰이 소모됩니다.)');
+        runSTT = await openDialog('regenerate');
     }
 
     // 3. 실행 승인 시 본격적인 STT + 번역 시작
@@ -1320,16 +1303,13 @@ async function runSubtitleGeneration() {
             isUnsaved = true; // 새로 생성된 자막은 아직 저장되지 않은 상태로 간주
             
             // 번역이 끝나면 타이틀바 원래 이름으로 복구
-            const name = tracks.length > 1
-                ? tracks[0].name.replace(/\.[^.]+$/, '').toUpperCase() + ' + ' + (tracks.length - 1) + 'TRACKS'
-                : tracks[0].name.replace(/\.[^.]+$/, '').toUpperCase();
-            setTitle(name);
+            setTitle(episodeTitle);
         } catch (error) {
             console.error('번역 중 에러 발생:', error);
             
             // 🚨 [추가된 부분] 용량 초과 에러가 '아닐 때만' 기존 API 경고창 띄우기!
             if (error.message !== "FILE_TOO_LARGE") {
-                alert('자막 생성에 실패했습니다.\n\n[가능성 높은 원인]\n1. API 키를 잘못 입력했거나 만료됨\n2. 오디오 파일에 음성이 없음\n\n우측 상단의 열쇠(🔑) 버튼을 눌러 API 키가 정확한지 다시 확인해 보세요!');
+                if (await openDialog('generateFailed')) openApiModal();
             }
 
             // 에러가 났을 때 안내 문구 원상복구
@@ -1337,16 +1317,14 @@ async function runSubtitleGeneration() {
             updateWaitingMessage(); 
 
             // 🚨 타이틀바도 원래 오디오 이름으로 복구!
-            const name = tracks.length > 1
-                ? tracks[0].name.replace(/\.[^.]+$/, '').toUpperCase() + ' + ' + (tracks.length - 1) + 'TRACKS'
-                : tracks[0].name.replace(/\.[^.]+$/, '').toUpperCase();
-            setTitle(name);
+            setTitle(episodeTitle);
         }
     }
 }
 
 // ── 안내 문구(대기 화면) 동적 업데이트 ──
 function updateWaitingMessage() {
+    updateChecks();
     // 이미 자막이 생성되어 화면에 뿌려진 상태라면 작동하지 않음
     if (subtitles.length > 0) return;
 
@@ -1364,7 +1342,7 @@ function updateWaitingMessage() {
         krText = "자막 물질화 준비 완료! \n자막 생성 시작하기 버튼을 누르거나 \nSRT 파일을 불러오세요.";
         enText = "Translation circuits connected and ready.";
         // 🌟 오디오와 키가 모두 세팅되었을 때만 예쁜 생성 버튼 등장!
-        btnHtml = `<button id="inlineGenerateBtn" class="inline-generate-btn">
+        btnHtml = `<button id="inlineGenerateBtn" class="inline-generate-btn key key--text key--primary">
              <img src="icons/generate.svg" class="btn-svg-icon" alt=""> 자막 생성 시작하기
            </button>`;
     } else if (audioLoaded && (!isSttReady || !anthropicKey)) {
@@ -1398,11 +1376,11 @@ function updateWaitingMessage() {
 updateWaitingMessage();
 
 // ── 프롬프트 모달 로직 ──
+const promptModal = createSettingsDialog('promptModal');
 const whisperTextarea = document.getElementById('whisperTextarea');
 const defaultWhisperPrompt = whisperPrompt;
 
 const defaultPrompt = claudeSystemPrompt;
-const promptModal = document.getElementById('promptModal');
 const promptTextarea = document.getElementById('promptTextarea');
 
 // 페이지 로드 시 복원
@@ -1416,7 +1394,7 @@ if (savedClaudePrompt) claudeSystemPrompt = savedClaudePrompt;
 document.getElementById('promptBtn').addEventListener('click', () => {
     promptTextarea.value = claudeSystemPrompt;
     whisperTextarea.value = localStorage.getItem('whisperDisplay') || defaultWhisperDisplay;  // ← 이 줄
-    promptModal.classList.add('active');
+    showSettingsDialog(promptModal);
 });
 
 // 확인
@@ -1427,22 +1405,14 @@ document.getElementById('btnConfirmPrompt').addEventListener('click', () => {
     localStorage.setItem('claudePrompt', claudeSystemPrompt);
     localStorage.setItem('whisperPrompt', whisperPrompt);
     localStorage.setItem('whisperDisplay', displayText);
-    promptModal.classList.remove('active');
+    promptModal.close();
 });
 // 초기화
-document.getElementById('btnResetPrompt').addEventListener('click', () => {
-    if (confirm('프롬프트를 초기 상태로 되돌릴까요?')) {
+document.getElementById('btnResetPrompt').addEventListener('click', async () => {
+    if (await openDialog('resetPrompt')) {
         promptTextarea.value = defaultPrompt;
         whisperTextarea.value = defaultWhisperDisplay;
     }
-});
-
-document.getElementById('btnCancelPrompt').addEventListener('click', () => {
-    promptModal.classList.remove('active');
-});
-
-promptModal.addEventListener('click', (e) => {
-    if (e.target === promptModal) promptModal.classList.remove('active');
 });
 
 // ── 눈동자 아이콘 (SVG) 세팅 ──
@@ -1476,8 +1446,14 @@ window.addEventListener('keydown', (e) => {
         return;
     }
 
+    // 키보드(Tab)로 고른 버튼은 스페이스바로 그 버튼을 누름
+    if (targetTag === 'button' && e.code === 'Space' && e.target.matches(':focus-visible')) return;
+
     // 2. 예외 처리: 오디오가 아직 로드되지 않았다면 무시
     if (!audioLoaded) return;
+
+    // 다이얼로그가 열려 있을 때는 플레이어가 반응하지 않도록 함
+    if (document.querySelector('dialog[open]')) return;
 
     // 3. 키보드 입력에 따른 동작 매핑
     switch (e.code) {

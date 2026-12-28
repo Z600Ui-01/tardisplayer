@@ -1,14 +1,17 @@
 <!DOCTYPE html>
-<html>
+<html lang="ko">
 
 <head>
   <meta charset="UTF-8">
   <title>TARDIS PLAYER</title>
   <link rel="icon" href="favicon.ico">
   
-  <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css"
+  <link href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css"
     rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="key.css">
+  <link rel="stylesheet" href="dialog.css">
+  <script src="dialog.js" defer></script>
   <script src="script.js" defer></script>
   <!-- 외부 라이브러리 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js"></script>
@@ -22,40 +25,30 @@
     <audio id="audioPlayer"></audio>
 
     <div class="upload-floating">
-      <div class="upload-float-btn" onclick="document.getElementById('audioInput').click()">
-        <div class="upload-float-icon" id="audioIcon">
-          <img src="icons/folder_import.svg" width="100%" height="100%" alt="">
-        </div>
+      <button type="button" class="upload-float-btn dip" onclick="document.getElementById('audioInput').click()">
+        <span class="upload-float-icon" id="audioIcon"><img src="icons/folder_import.svg" width="100%" height="100%" alt=""></span>
         <span class="upload-float-label">AUDIO</span>
-      </div>
+      </button>
 
-      <div class="upload-float-btn" onclick="document.getElementById('srtInput').click()">
-        <div class="upload-float-icon" id="srtIcon">
-          <img src="icons/folder_import.svg" width="100%" height="100%" alt="">
-        </div>
-        <span class="upload-float-label">SRT</span>
-      </div>
+      <button type="button" class="upload-float-btn dip" onclick="document.getElementById('srtInput').click()">
+        <span class="upload-float-icon" id="srtIcon"><img src="icons/folder_import.svg" width="100%" height="100%" alt=""></span>
+        <span class="upload-float-label">SRT IN</span>
+      </button>
 
-      <div class="upload-float-btn" id="exportSrtBtn">
-        <div class="upload-float-icon" id="exportIcon">
-          <img src="icons/folder_export.svg" width="100%" height="100%" alt="">
-        </div>
-        <span class="upload-float-label">SRT</span>
-      </div>
+      <button type="button" class="upload-float-btn dip" id="exportSrtBtn">
+        <span class="upload-float-icon" id="exportIcon"><img src="icons/folder_export.svg" width="100%" height="100%" alt=""></span>
+        <span class="upload-float-label">SRT OUT</span>
+      </button>
 
-      <div class="upload-float-btn" id="promptBtn">
-        <div class="upload-float-icon" id="promptIcon">
-          <img src="icons/prompt.svg" width="100%" height="100%" alt="">
-        </div>
+      <button type="button" class="upload-float-btn dip" id="promptBtn">
+        <span class="upload-float-icon" id="promptIcon"><img src="icons/prompt.svg" width="100%" height="100%" alt=""></span>
         <span class="upload-float-label">PROMPT</span>
-      </div>
+      </button>
 
-      <div class="upload-float-btn" id="screenshotBtn">
-        <div class="upload-float-icon" id="captureIcon">
-          <img src="icons/capture.svg" width="100%" height="100%" alt="">
-        </div>
+      <button type="button" class="upload-float-btn dip" id="screenshotBtn">
+        <span class="upload-float-icon" id="captureIcon"><img src="icons/capture.svg" width="100%" height="100%" alt=""></span>
         <span class="upload-float-label">CAPTURE</span>
-      </div>
+      </button>
 
 
       <!-- <div class="upload-float-btn" id="generateBtn">
@@ -76,92 +69,55 @@
           </div>
 
           <div class="settings-section">
-            <div class="setting-group">
-              <div class="setting-group-title">
-                <div class="setting-group-icon">
-                  <img src="icons/folder2.svg" width="100%" height="100%" alt="">
-                </div>
-                자막 표시
-              </div>
-              <div class="setting-option active" data-group="subtitle" data-value="both">
-                <span style="margin-left: 30px;">—</span>
-                <span>원문 + 번역</span>
-                <span class="dot"></span>
-              </div>
-              <div class="setting-option" data-group="subtitle" data-value="en">
-                <span style="margin-left: 30px;">—</span>
-                <span>원문만</span>
-                <span class="dot"></span>
-              </div>
-              <div class="setting-option" data-group="subtitle" data-value="kr">
-                <span style="margin-left: 30px;">—</span>
-                <span>번역만</span>
-                <span class="dot"></span>
+            <button type="button" class="key" id="spoilerBtn" aria-pressed="false">
+              <span class="key-face">
+                <span class="key-sign"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9c2 3.6 5 5.4 9 5.4S19 12.6 21 9M5 12.5l-2 2.5M9.5 14.3l-.8 3M14.5 14.3l.8 3M19 12.5l2 2.5"/></svg>스포일러 방지</span>
+                <span class="grip"></span>
+              </span>
+            </button>
+
+            <div class="setting-group" role="group" aria-label="자막 표시">
+              <h3 class="setting-group-title">자막 표시</h3>
+              <div class="key-row">
+                <button type="button" class="key is-on" data-group="subtitle" data-value="both" aria-pressed="true" style="flex-grow: 1.5"><span class="key-face"><span>원문+번역</span><span class="light"></span></span></button>
+                <button type="button" class="key" data-group="subtitle" data-value="en" aria-pressed="false"><span class="key-face"><span>원문</span><span class="light"></span></span></button>
+                <button type="button" class="key" data-group="subtitle" data-value="kr" aria-pressed="false"><span class="key-face"><span>번역</span><span class="light"></span></span></button>
               </div>
             </div>
 
-            <div class="setting-group">
-              <div class="setting-group-title">
-                <div class="setting-group-icon">
-                  <img src="icons/folder2.svg" width="100%" height="100%" alt="">
-                </div>
-                재생 속도
-              </div>
-              <div class="setting-option active" data-group="speed" data-value="1">
-                <span style="margin-left: 30px;">—</span>
-                <span>1x</span>
-                <span class="dot"></span>
-              </div>
-              <div class="setting-option" data-group="speed" data-value="0.8">
-                <span style="margin-left: 30px;">—</span>
-                <span>0.8x</span>
-                <span class="dot"></span>
-              </div>
-              <div class="setting-option" data-group="speed" data-value="1.2">
-                <span style="margin-left: 30px;">—</span>
-                <span>1.2x</span>
-                <span class="dot"></span>
-              </div>
-              <div class="setting-option" data-group="speed" data-value="2">
-                <span style="margin-left: 30px;">—</span>
-                <span>2x</span>
-                <span class="dot"></span>
+            <div class="setting-group" role="group" aria-label="재생 속도">
+              <h3 class="setting-group-title">재생 속도</h3>
+              <div class="key-row">
+                <button type="button" class="key" data-group="speed" data-value="0.8" aria-pressed="false"><span class="key-face"><span>0.8x</span><span class="light"></span></span></button>
+                <button type="button" class="key is-on" data-group="speed" data-value="1" aria-pressed="true"><span class="key-face"><span>1x</span><span class="light"></span></span></button>
+                <button type="button" class="key" data-group="speed" data-value="1.2" aria-pressed="false"><span class="key-face"><span>1.2x</span><span class="light"></span></span></button>
+                <button type="button" class="key" data-group="speed" data-value="2" aria-pressed="false"><span class="key-face"><span>2x</span><span class="light"></span></span></button>
               </div>
             </div>
 
-            <div class="setting-group">
-              <div class="setting-group-title">
-                <div class="setting-group-icon">
-                  <img src="icons/folder2.svg" width="100%" height="100%" alt="">
-                </div>
-                스포일러 방지
-              </div>
-              <div class="setting-option" data-group="spoiler" data-value="on">
-                <span style="margin-left: 30px;">—</span>
-                <span>켜기</span>
-                <span class="dot"></span>
-              </div>
-              <div class="setting-option active" data-group="spoiler" data-value="off">
-                <span style="margin-left: 30px;">—</span>
-                <span>끄기</span>
-                <span class="dot"></span>
-              </div>
-            </div>
+            <div class="speaker" aria-hidden="true"><div class="speaker-holes"></div></div>
           </div>
         </div>
 
         <div class="main">
-          <div class="titlebar">
-            <div class="titlebar-dots">
-              <span></span><span></span><span></span>
-            </div>
-            <div class="titlebar-title" id="titleText"><span id="titleSpan">TEMPORAL COORDINATES UNKNOWN</span></div>
-            <div class="titlebar-key" id="keyBtn">
-              <div class="key-icon">
-                <img src="icons/key.svg" width="100%" height="100%" alt="">
+          <header class="label-head">
+            <svg class="window-dots" width="50" height="14" viewBox="0 0 50 14" fill="currentColor" aria-hidden="true"><rect x="1.5" y="1.5" width="47" height="11" rx="5.5" fill="none" stroke="currentColor"/><circle cx="9" cy="7" r="2"/><circle cx="25" cy="7" r="2"/><circle cx="41" cy="7" r="2"/></svg>
+            <div class="label-title" id="titleCell">
+              <div class="title-line" id="titleLine">
+                <h1 class="title-text is-idle" id="titleText">Temporal Coordinates Unknown</h1>
+                <span class="title-sub" id="titleSub"></span>
               </div>
             </div>
-          </div>
+            <div class="check-list">
+              <span class="check" id="checkAudio"><svg class="check-mark" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1.5 1.5h9v9h-9z"/><path class="check-fill" d="M3.5 3.5h5v5h-5z" fill="currentColor" stroke="none"/></svg>Audio</span>
+              <span class="check" id="checkSrt"><svg class="check-mark" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1.5 1.5h9v9h-9z"/><path class="check-fill" d="M3.5 3.5h5v5h-5z" fill="currentColor" stroke="none"/></svg>SRT</span>
+            </div>
+            <button type="button" class="key-cell dip" id="keyBtn" title="API 설정" aria-label="API 설정">
+              <img class="key-icon" src="icons/key.svg" alt="">
+              <span class="light"></span>
+            </button>
+            <div class="write-done" id="titleProgress"></div>
+          </header>
 
           <div class="subtitle-area" style="justify-content: center;">
             <div class="subtitle-line active" style="text-align: center; opacity: 0.5;">
@@ -171,139 +127,22 @@
           </div>
 
           <div class="player-area">
-            <div class="player-top">
-              <div class="controls">
-                <button class="ctrl-btn" id="btnBack">-10</button>
-                <button class="play-btn" id="btnPlay">
-                  <div class="play-icon" id="playIcon"></div>
-                </button>
-                <button class="ctrl-btn" id="btnFwd">+10</button>
-              </div>
-              <div class="player-info">
-                <div class="progress-bar" id="progressBar">
-                  <div class="progress-fill" id="progressFill"></div>
-                  <div class="progress-thumb" id="progressThumb"></div>
-                </div>
-                <span class="player-time"><span id="timeCurrent">0:00</span> / <span id="timeTotal">0:00</span></span>
-              </div>
+            <div class="key-row controls">
+              <button type="button" class="key" id="btnBack" aria-label="10초 뒤로" disabled><span class="key-face"><span class="key-sign"><svg width="17" height="12" viewBox="0 0 17 12" fill="currentColor" aria-hidden="true"><path d="M8 0v12L0 6zM17 0v12L9 6z"/></svg>10</span><span class="grip"></span></span></button>
+              <button type="button" class="key key--blue" id="btnPlay" aria-label="재생" disabled><span class="key-face"><span class="key-sign" id="playIcon"></span><span class="grip"></span></span></button>
+              <button type="button" class="key" id="btnFwd" aria-label="10초 앞으로" disabled><span class="key-face"><span class="key-sign">10<svg width="17" height="12" viewBox="0 0 17 12" fill="currentColor" aria-hidden="true"><path d="M0 0v12l8-6zM9 0v12l8-6z"/></svg></span><span class="grip"></span></span></button>
             </div>
+            <span class="player-time" id="timeCurrent">0:00</span>
+            <div class="progress-bar" id="progressBar">
+              <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+              <div class="progress-thumb" id="progressThumb"></div>
+            </div>
+            <span class="player-time" id="timeTotal">0:00</span>
           </div>
         </div>
       </div>
     </div>
   </div>
-
-  <div class="modal-overlay" id="apiModal">
-    <div class="modal-box">
-      <h2 class="modal-title">API KEYS & SERVER SETTINGS</h2>
-
-      <div class="modal-group">
-        <label>STT 엔진 선택</label>
-        <div style="display: flex; gap: 16px; margin-bottom: 4px;">
-          <label style="cursor: pointer; display: flex; align-items: center; gap: 4px; font-weight: 500;">
-            <input type="radio" name="sttEngine" value="openai" checked> OpenAI API
-          </label>
-          <label style="cursor: pointer; display: flex; align-items: center; gap: 4px; font-weight: 500;">
-            <input type="radio" name="sttEngine" value="local"> 로컬 서버 (whisper.cpp 등)
-          </label>
-        </div>
-      </div>
-
-      <div class="modal-group" id="openaiGroup">
-        <label>OpenAI API Key (Whisper STT용)</label>
-        <div class="input-container">
-          <input type="password" id="openaiInput" placeholder="sk-...">
-          <button type="button" class="eye-btn" tabindex="-1"></button>
-        </div>
-        <p class="modal-desc">키 발급: <a href="https://platform.openai.com/api-keys" target="_blank">platform.openai.com/api-keys</a></p>
-      </div>
-
-      <div class="modal-group" id="localGroup" style="display: none;">
-        <p class="modal-desc" style="margin-bottom: 8px;">
-          * 위스퍼 모델 <b>'large-v3-turbo'</b> 사용을 권장합니다.
-        </p>
-        <label>로컬 Whisper 서버 주소</label>
-        <div class="input-container">
-          <input type="text" id="localUrlInput" placeholder="http://127.0.0.1:8080/inference">
-        </div>
-        <p class="modal-desc">OpenAI API와 호환되는 로컬 서버의 엔드포인트를 입력하세요.</p>
-        <!-- <a href="https://github.com/Z600Ui-01/tardisplayer#" target="_blank" rel="noopener noreferrer" id="guideLink" style="font-weight: bold; color: var(--blue);">로컬 서버(Whisper) 설치 및 실행 가이드 보기</a> -->
-        <!-- TODO: 깃헙 README 로컬 서버 가이드 추가 -->
-      </div>
-
-      <div class="modal-group">
-        <label>Anthropic API Key (Claude 번역용)</label>
-        <div class="input-container">
-          <input type="password" id="anthropicInput" placeholder="sk-ant-...">
-          <button type="button" class="eye-btn" tabindex="-1"></button>
-        </div>
-        <p class="modal-desc">키 발급: <a href="https://console.anthropic.com/settings/keys" target="_blank">console.anthropic.com/settings/keys</a></p>
-      </div>
-
-      <div class="modal-actions">
-        <button class="modal-btn cancel" id="btnCancelApi">취소</button>
-        <button class="modal-btn confirm" id="btnConfirmApi">확인</button>
-      </div>
-    </div>
-  </div>
-
-  <div class="modal-overlay" id="promptModal">
-    <div class="modal-box" style="width: 600px;">
-      <h2 class="modal-title">PROMPT SETTINGS</h2>
-      <div class="modal-group">
-        <label>STT 고유명사 힌트</label>
-        <textarea id="whisperTextarea" rows="4"></textarea>
-        <p class="modal-desc">캐릭터 이름, 행성 이름 등 고유명사를 쉼표로 구분해서 입력하세요. STT 인식 정확도가 올라갑니다.</p>
-      </div>
-      <div class="modal-group">
-        <label>번역 시스템 프롬프트</label>
-        <textarea id="promptTextarea" rows="16"></textarea>
-        <p class="modal-desc">번역 시 Claude에게 전달되는 시스템 프롬프트입니다. 캐릭터 말투, 관계 설정 등을 자유롭게 수정하세요.</p>
-      </div>
-      <div class="modal-actions">
-        <button class="modal-btn cancel" id="btnResetPrompt">초기화</button>
-        <button class="modal-btn cancel" id="btnCancelPrompt">취소</button>
-        <button class="modal-btn confirm" id="btnConfirmPrompt">저장</button>
-      </div>
-    </div>
-  </div>
-  </div>
-
-  <!-- 자막 초기화 확인 모달 -->
-  <div class="modal-overlay" id="confirmModal">
-    <div class="modal-box" style="width: 380px;">
-      <h2 class="modal-title">WARNING</h2>
-      
-      <div class="modal-group">
-        <p class="modal-desc" style="text-align: center; font-size: 15px; margin-top: 8px; line-height: 1.6; color: var(--charcoal);">
-          새로운 오디오를 불러옵니다.<br><strong>기존 자막을 초기화할까요?</strong>
-        </p>
-      </div>
-
-      <div class="modal-actions" style="display: flex; justify-content: center; gap: 12px;">
-        <button class="modal-btn cancel" id="btnKeepSubtitles">유지하기</button>
-        <button class="modal-btn confirm" id="btnResetSubtitles">초기화하기</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- 저장되지 않은 자막 삭제 경고 모달 -->
-  <div class="modal-overlay" id="saveWarningModal">
-    <div class="modal-box" style="width: 420px;"> 
-      <h2 class="modal-title" style="color: #d9534f;">UNSAVED SUBTITLES</h2>
-      
-      <div class="modal-group">
-        <p class="modal-desc" style="text-align: center; font-size: 15px; margin-top: 8px; line-height: 1.6; color: var(--charcoal);">
-          생성한 자막이 아직 저장되지 않았습니다.<br><strong>이대로 삭제하시겠습니까?</strong>
-        </p>
-      </div>
-
-      <div class="modal-actions" style="display: flex; justify-content: center; gap: 8px;">
-        <button class="modal-btn cancel" id="btnCancelWarning">작업 취소</button>
-        <button class="modal-btn danger" id="btnDiscardSubtitles">저장 없이 삭제</button>
-        <button class="modal-btn confirm" id="btnSaveAndProceed">저장하기</button>
-      </div>
-    </div>
-  </div>
+</body>
 
 </html>

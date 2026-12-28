@@ -1,0 +1,136 @@
+/* ══════════════════════════════════════
+   다이얼로그 컴포넌트
+   규칙
+   - 창은 12px, 안에 들어가는 버튼·입력창은 6px로 둥글게
+   - 너비는 세 가지: sm 400 / md 480 / lg 640
+   - 닫기는 오른쪽 위 X가 맡고, 버튼은 실제 행동만 넣음
+   - 버튼은 key.css의 카세트 키를 씀. 오른쪽 정렬, 진행하는 행동이 맨 오른쪽
+   - 데이터가 지워지는 버튼은 항상 빨강
+   ══════════════════════════════════════ */
+.dialog {
+  width: 480px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 48px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--charcoal);
+  border-radius: var(--radius-window);
+  background: var(--cream);
+  color: var(--charcoal);
+  box-shadow: var(--shadow-window);
+  font-family: var(--font-kr);
+  overflow: hidden;
+  outline: 0;
+}
+.dialog[open] { display: flex; flex-direction: column; }
+.dialog--sm { width: 400px; }
+.dialog--lg { width: 640px; }
+.dialog [hidden] { display: none !important; }
+
+.dialog::backdrop {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Ccircle cx='2' cy='2' r='0.7' fill='%2331322C' fill-opacity='.45'/%3E%3C/svg%3E"),
+    rgba(49, 50, 44, 0.4);
+}
+
+/* 타이틀바: 메인 창과 같은 모양 */
+.dialog-bar {
+  height: 38px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-left: 15px;
+  border-bottom: 1px solid var(--charcoal);
+}
+.dialog-title {
+  flex: 1;
+  font: var(--type-bar);
+}
+.dialog-close {
+  width: 38px;
+  height: 37px;
+  border: 0;
+  border-left: 1px solid var(--charcoal);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.dialog-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-7) var(--space-6) var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+/* 버튼이 없는 안내 창 */
+.dialog-body:last-child { padding-bottom: var(--space-7); }
+.dialog-message { display: flex; flex-direction: column; gap: var(--space-2); }
+.dialog-lead { font: var(--type-lead); color: var(--black); word-break: keep-all; }
+.dialog-desc { font: var(--type-body); word-break: keep-all; overflow-wrap: anywhere; white-space: pre-line; }
+.dialog-list { list-style: none; border: 1px solid var(--charcoal); border-radius: var(--radius-control); font: var(--type-help); }
+.dialog-list li { padding: var(--space-2) var(--space-3); overflow-wrap: anywhere; }
+.dialog-list li + li { border-top: 1px solid var(--border); }
+
+.dialog-actions {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: 0 var(--space-6) var(--space-6);
+}
+.dialog-actions .is-side { margin-right: auto; }
+/* 내용이 길어 스크롤되는 창은 버튼 위에 선을 넣어 구분 */
+.dialog--lg .dialog-actions { padding-top: var(--space-4); padding-bottom: var(--space-4); border-top: 1px solid var(--charcoal); }
+
+/* ── 입력 ── */
+.field { display: flex; flex-direction: column; gap: var(--space-2); border: 0; min-width: 0; }
+.field-label { font: var(--type-label); color: var(--charcoal); }
+.field-help { font: var(--type-help); color: var(--text-sub); word-break: keep-all; }
+.field-help a { color: var(--blue-deep); font-weight: 600; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.input-box {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--charcoal);
+  border-radius: var(--radius-control);
+  background: var(--scherzo);
+}
+.input-box input, .input-box textarea {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 10px var(--space-3);
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: var(--type-body);
+  color: var(--charcoal);
+}
+.input-box textarea { display: block; resize: vertical; }
+.input-box ::placeholder { color: var(--text-sub); }
+.input-box:focus-within { box-shadow: 0 0 0 3px var(--blue); }
+.input-suffix { padding-right: var(--space-3); font: var(--type-body); color: var(--text-sub); }
+.eye-btn {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  background: transparent;
+  color: var(--charcoal);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.dialog :is(button, a):focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.dialog-close:focus-visible, .eye-btn:focus-visible { outline-offset: -3px !important; }
+
+@media (max-width: 480px) {
+  .dialog-actions .is-side { margin-right: 0; }
+  .dialog-actions .key { flex: 1 1 auto; }
+}

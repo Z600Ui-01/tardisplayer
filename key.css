@@ -1,0 +1,123 @@
+/* ══════════════════════════════════════
+   버튼(카세트 키) 컴포넌트
+   규칙
+   - 누르면 테두리째 내려오고 아래 옆면이 그만큼 낮아짐. 색은 바뀌지 않음
+   - 내려가는 정도(--depth): 마우스 올림 2 / 켜짐 3 / 누르는 순간 4
+   - 켜진 상태는 하늘색 불빛(.light)으로만 표시. 하늘색 면은 현재 자막에만 씀
+   - 붙어 있는 키는 .key-row로 묶음
+   ══════════════════════════════════════ */
+.key {
+  --depth: 0px;
+  --frame: var(--text-sub);
+  --face: var(--cream);
+  --edge: #FFFFFF;
+  --side: var(--key-side);
+  --line: var(--key-line);
+  --ink: var(--charcoal);
+  --r1: 6px; --r2: 6px; --r3: 6px; --r4: 6px; /* 모서리: 왼쪽 위부터 시계 방향 */
+
+  /* 전체 높이를 42px로 고정해서, 키가 내려가도 줄이 흔들리지 않음 */
+  box-sizing: border-box;
+  height: 42px;
+  margin: 0;
+  /* 빈자리는 투명한 위쪽 테두리로 채워서, 키가 내려가도 클릭 영역은 그대로 */
+  border: 0 solid transparent;
+  border-top-width: var(--depth);
+  padding: 2px 2px calc(7px - var(--depth));
+  border-radius: var(--r1) var(--r2) var(--r3) var(--r4) / calc(var(--r1) + var(--depth)) calc(var(--r2) + var(--depth)) var(--r3) var(--r4);
+  background: var(--face);
+  background-clip: padding-box;
+  box-shadow:
+    inset 0 0 0 2px var(--frame),
+    inset 0 calc(var(--depth) - 7px) 0 var(--side),
+    inset 0 calc(var(--depth) - 8px) 0 var(--line),
+    inset 0 3px 0 var(--edge),
+    inset 3px 0 0 var(--edge);
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: var(--type-button);
+  white-space: nowrap;
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
+}
+.key:hover { --depth: 2px; }
+.key.is-on, .key:has(:checked) { --depth: 3px; }
+.key:active { --depth: 4px; }
+
+/* ── 종류 ── */
+.key--blue { --side: var(--blue); --line: var(--key-blue-line); }
+.key--primary { --face: var(--charcoal); --frame: var(--black); --edge: #5B5D52; --side: #1B1C18; --line: var(--black); --ink: var(--cream); }
+.key--danger { --face: var(--red); --frame: #5F1913; --edge: #D9786F; --side: #7D231C; --line: #5F1913; --ink: #FFFFFF; }
+.key--danger-line { --ink: var(--red); }
+.key--text { padding-left: 18px; padding-right: 18px; gap: 8px; }
+.key:disabled {
+  --depth: 0px;
+  --frame: var(--warm-gray);
+  --face: var(--sunken);
+  --edge: var(--sunken);
+  --side: #D3C9B6;
+  --line: #D3C9B6;
+  --ink: var(--warm-gray);
+  cursor: default;
+}
+
+/* ── 붙어 있는 키: 옆 키와 테두리 한 줄을 같이 씀 ── */
+.key-row { display: flex; }
+.key-row .key { flex: 1 1 0; min-width: 0; --r1: 3px; --r2: 3px; --r3: 0px; --r4: 0px; }
+.key-row .key + .key { margin-left: -2px; }
+.key-row .key:first-child { --r1: 6px; --r4: 6px; }
+.key-row .key:last-child { --r2: 6px; --r3: 6px; }
+
+/* ── 키 안쪽: 글자나 아이콘 + 두 줄(꺼짐) 또는 불빛(켜짐) ── */
+.key-face { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.key-sign { display: flex; align-items: center; gap: 7px; height: 16px; }
+.key-sign svg { flex-shrink: 0; }
+.grip { width: 26px; height: 4px; border: 1px solid var(--line); border-width: 1px 0; }
+.key--blue .grip { width: 44px; }
+.light, .is-on > .key-face > .grip {
+  width: 18px;
+  height: 5px;
+  border: 1px solid var(--charcoal);
+  border-radius: 3px;
+  background: var(--blue);
+}
+.is-on > .key-face > .grip { width: 26px; }
+.is-on.key--blue > .key-face > .grip { width: 44px; }
+.key .light { display: none; }
+.key.is-on .light, .key:has(:checked) .light { display: block; }
+
+/* 라디오를 키 모양으로 쓸 때 */
+.key input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+
+.key:focus-visible, .key:has(:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; position: relative; z-index: 1; }
+
+/* ── 키가 아닌 것(폴더, 열쇠, X, 눈): 마우스를 올리면 그림만 2px 내려감 ── */
+.dip { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.dip > :first-child { transition: transform .07s; }
+/* 폴더와 열쇠는 호버 반응 없이 누를 때만 내려감 */
+.dip:not(.upload-float-btn, .key-cell):hover > :first-child { transform: translateY(2px); }
+.dip:active > :first-child { transform: translateY(4px); }
+.dip:focus-visible { outline: 3px solid var(--charcoal); outline-offset: 2px; border-radius: var(--radius-control); }
+
+/* ── 화면 캡처용: html2canvas가 안쪽 그림자를 제대로 못 그려서, 같은 모양을 테두리와 배경으로 그림 ── */
+.is-capturing .key {
+  height: calc(42px - var(--depth));
+  margin-top: var(--depth);
+  border: 2px solid var(--frame);
+  padding: 0 0 calc(5px - var(--depth));
+  border-radius: var(--r1) var(--r2) var(--r3) var(--r4);
+  background: linear-gradient(to top, var(--side) calc(5px - var(--depth)), var(--line) calc(5px - var(--depth)), var(--line) calc(6px - var(--depth)), var(--face) calc(6px - var(--depth)));
+  box-shadow: none;
+}
+/* 구멍 22개에 딱 맞는 너비로 바꿔 잘리지 않게 */
+.is-capturing .speaker-holes { width: 220px; }
+/* 흐르던 제목은 처음 위치로 */
+.is-capturing .title-line { animation: none !important; transform: none !important; }
+.is-capturing .progress-track, .is-capturing .progress-thumb { box-shadow: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dip > :first-child { transition: none; }
+}
