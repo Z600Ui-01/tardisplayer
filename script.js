@@ -132,12 +132,13 @@ async function askWhisper(wav, hint) {
 const STAGES = {
     first: 'Listening',              // 듣기
     second: 'Finding Missed Lines',  // 의심스러운 곳만 다시 듣기
+    names: 'Matching Names',         // 이름 통일
     translate: 'Translating',
     retry: 'Retrying'                // 빠진 번역 채우기
 };
 
 function showStage(stage, now, all, ratio) {
-    setStatus(`${STAGES[stage]} ${now}/${all}`, ratio);
+    setStatus(stage === 'names' ? STAGES.names : `${STAGES[stage]} ${now}/${all}`, ratio);
 }
 
 // ── 여러 트랙 처리 ──
@@ -231,7 +232,7 @@ async function translateSubtitles(subs) {
                         system: [
                             {
                                 type: "text",
-                                text: claudeSystemPrompt,
+                                text: claudeSystemPrompt + nameGuide, // 이름 표는 names.js
                                 cache_control: { type: "ephemeral" }
                             }
                         ],
@@ -335,7 +336,7 @@ async function translateSubtitles(subs) {
                         max_tokens: 4096,
                         system: [{
                             type: "text",
-                            text: claudeSystemPrompt,
+                            text: claudeSystemPrompt + nameGuide, // 이름 표는 names.js
                             cache_control: { type: "ephemeral" }
                         }],
                         messages: [{
@@ -1066,6 +1067,8 @@ async function runSubtitleGeneration() {
         
         try {
             const subs = await transcribeAll(tracks);
+            showStage('names', 1, 1, 1);
+            await unifyNames(subs); // 이름 철자와 한국어 표기 통일 (names.js)
             const translated = await translateSubtitles(subs);
             renderSubtitles(translated);
 

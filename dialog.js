@@ -158,7 +158,7 @@ const SETTINGS_DIALOGS = {
             <div class="field">
                 <label class="field-label" for="whisperTextarea">음성 인식(STT) 고유명사 힌트</label>
                 <div class="input-box"><textarea id="whisperTextarea" rows="4"></textarea></div>
-                <p class="field-help">캐릭터나 행성 이름을 쉼표로 구분해 입력하면 인식 정확도가 올라갑니다.</p>
+                <p class="field-help">캐릭터나 행성 이름을 쉼표로 구분해 입력하세요. 자막의 이름도 여기 적은 철자로 통일합니다.</p>
             </div>
             <div class="field">
                 <label class="field-label" for="promptTextarea">번역 시스템 프롬프트</label>
