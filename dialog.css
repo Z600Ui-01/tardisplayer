@@ -60,12 +60,13 @@
 }
 
 .dialog-body {
-  flex: 1;
+  flex: 0 1 auto; /* flex: 1은 사파리에서 내용 높이를 0으로 계산해 창이 짧아짐 */
   min-height: 0;
   overflow-y: auto;
   padding: var(--space-7) var(--space-6) var(--space-6);
-  display: flex;
-  flex-direction: column;
+  display: grid; /* 세로 flex로 쌓으면 사파리에서 아래에 빈칸이 남음 */
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: var(--space-6);
 }
 /* 버튼이 없는 안내 창 */
