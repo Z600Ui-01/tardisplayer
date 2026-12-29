@@ -91,9 +91,9 @@ const DIALOGS = {
         title: 'Generation Failed',
         lead: '자막을 생성하지 못했습니다.',
         desc: '아래 내용을 확인한 뒤 다시 시도해 주세요.',
-        list: ['API 키가 정확하고 만료되지 않았는지', '오디오 파일에 음성이 들어 있는지'],
+        list: ['로컬 서버가 켜져 있고 주소가 맞는지', 'API 키가 정확하고 만료되지 않았는지', '오디오 파일에 음성이 들어 있는지'],
         actions: [
-            { label: 'API 키 확인하기', value: 'ok', kind: 'primary', focus: true }
+            { label: '설정 확인하기', value: 'ok', kind: 'primary', focus: true }
         ]
     },
     captureFailed: {
@@ -112,24 +112,24 @@ const SETTINGS_DIALOGS = {
             <fieldset class="field">
                 <legend class="field-label" style="margin-bottom:8px">음성 인식(STT) 엔진</legend>
                 <div class="key-row">
-                    <label class="key"><input type="radio" name="sttEngine" value="openai" checked><span class="key-face"><span>OpenAI API</span><span class="light"></span></span></label>
-                    <label class="key"><input type="radio" name="sttEngine" value="local"><span class="key-face"><span>로컬 서버</span><span class="light"></span></span></label>
+                    <label class="key"><input type="radio" name="sttEngine" value="local" checked><span class="key-face"><span>로컬 서버</span><span class="light"></span></span></label>
+                    <label class="key"><input type="radio" name="sttEngine" value="openai"><span class="key-face"><span>OpenAI API</span><span class="light"></span></span></label>
                 </div>
             </fieldset>
-            <div class="field" id="openaiGroup">
+            <div class="field" id="openaiGroup" hidden>
                 <label class="field-label" for="openaiInput">OpenAI API 키</label>
                 <div class="input-box">
                     <input type="password" id="openaiInput" placeholder="sk-..." autocomplete="off">
                     <button type="button" class="eye-btn dip" aria-label="키 보기"></button>
                 </div>
-                <p class="field-help">음성 인식에 사용합니다. <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI에서 키 발급받기</a></p>
+                <p class="field-help">음성 인식에 사용합니다. OpenAI가 이 기능을 종료해 2027년 2월 26일부터 쓸 수 없습니다. <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI에서 키 발급받기</a></p>
             </div>
-            <div class="field" id="localGroup" hidden>
+            <div class="field" id="localGroup">
                 <label class="field-label" for="localUrlInput">로컬 Whisper 서버 주소</label>
                 <div class="input-box">
                     <input type="text" id="localUrlInput" placeholder="http://127.0.0.1:8080/inference">
                 </div>
-                <p class="field-help">OpenAI API와 호환되는 whisper.cpp 등의 주소를 입력하세요. large-v3-turbo 모델을 권장합니다.</p>
+                <p class="field-help">내 컴퓨터에서 켜 둔 whisper.cpp의 주소입니다. large-v3-turbo 모델을 권장합니다.</p>
             </div>
             <div class="field">
                 <label class="field-label" for="anthropicInput">Anthropic API 키</label>
