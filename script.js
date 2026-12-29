@@ -130,9 +130,8 @@ async function askWhisper(wav, hint) {
 
 // ── 생성 단계 표시 (헤더) ──
 const STAGES = {
-    first: 'Listening',              // 1차 듣기
-    second: 'Finding Missed Lines',  // 2차 듣기: 놓친 대사 찾기
-    holes: 'Filling Gaps',           // 비어 있는 구간 다시 듣기
+    first: 'Listening',              // 듣기
+    second: 'Finding Missed Lines',  // 의심스러운 곳만 다시 듣기
     translate: 'Translating',
     retry: 'Retrying'                // 빠진 번역 채우기
 };
@@ -143,6 +142,9 @@ function showStage(stage, now, all, ratio) {
 
 // ── 여러 트랙 처리 ──
 async function transcribeAll(files) {
+    if (sttMode === 'simple') return transcribeSimple(files); // 간편 (stt-simple.js)
+
+    // 정밀 (stt.js)
     let allSubs = [];
     let offset = 0;
 
@@ -153,7 +155,7 @@ async function transcribeAll(files) {
         const { lines, dropped } = await sttTranscribe(files[i], {
             ask: askWhisper,
             hint: whisperPrompt,
-            parallel: sttEngine === 'local' ? 1 : 3,
+            parallel: sttEngine === 'local' ? 1 : 6,
             onProgress: show
         });
         // 필터가 지운 말은 개발자 도구(F12)의 Console에서 확인할 수 있음
@@ -190,12 +192,13 @@ function getAudioDuration(file) {
 // ── Claude 번역 ──
 async function translateSubtitles(subs) {
     const batchSize = 25;
-    for (let i = 0; i < subs.length; i += batchSize) {
+    const PARALLEL = 4; // 동시에 번역할 묶음 수. 묶음끼리는 서로 영향을 주지 않음
+    let translatedCount = 0;
+
+    const translateBatch = async i => {
         const batch = subs.slice(i, i + batchSize);
         const numberedLines = batch.map((s, j) => (i + j + 1) + '|' + s.text).join('\n---\n');
         const expectedCount = batch.length;
-
-        showStage('translate', Math.min(i + batchSize, subs.length), subs.length, i / subs.length);
 
         let attempts = 0;
         let success = false;
@@ -284,9 +287,18 @@ async function translateSubtitles(subs) {
                       throw err; 
                   }
                   if (attempts >= 3) success = true;
+                  else await new Promise(r => setTimeout(r, 2000 * attempts)); // 잠깐 붐빌 때는 쉬었다가 다시
                 }
         }
-    }
+        translatedCount += batch.length;
+        showStage('translate', translatedCount, subs.length, translatedCount / subs.length);
+    };
+
+    showStage('translate', 0, subs.length, 0);
+    const starts = subs.map((_, n) => n).filter(n => n % batchSize === 0);
+    await Promise.all(Array.from({ length: PARALLEL }, async () => {
+        while (starts.length) await translateBatch(starts.shift());
+    }));
 
     // 최종 누락분 재시도
     const missed = subs.filter(s => !s.kr);
@@ -335,6 +347,8 @@ async function translateSubtitles(subs) {
 }
 
 let sttEngine = 'local'; // 'local' or 'openai'
+let sttMode = 'simple';  // 'simple'(간편) or 'precise'(정밀)
+try { sttMode = localStorage.getItem('sttMode') || sttMode; } catch (e) { }
 let localWhisperUrl = 'http://127.0.0.1:8080/inference';
 let openaiKey = '';
 let anthropicKey = '';
@@ -366,6 +380,7 @@ function openApiModal() {
     anthropicInput.value = anthropicKey;
     localUrlInput.value = localWhisperUrl;
     document.querySelector(`input[name="sttEngine"][value="${sttEngine}"]`).checked = true;
+    document.querySelector(`input[name="sttMode"][value="${sttMode}"]`).checked = true;
     
     // 모달 열 때 현재 설정된 엔진에 맞게 UI 표시
     showSttFields(sttEngine);
@@ -384,6 +399,8 @@ keyBtn.addEventListener('click', openApiModal);
 // 확인 버튼 누르면 변수에 키 저장 & 열쇠 아래 불빛 켜기
 btnConfirmApi.addEventListener('click', () => {
     sttEngine = document.querySelector('input[name="sttEngine"]:checked').value;
+    sttMode = document.querySelector('input[name="sttMode"]:checked').value;
+    try { localStorage.setItem('sttMode', sttMode); } catch (e) { } // 다음에 열 때도 기억
     openaiKey = openaiInput.value.trim();
     anthropicKey = anthropicInput.value.trim();
     localWhisperUrl = localUrlInput.value.trim();

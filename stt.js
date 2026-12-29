@@ -2,17 +2,17 @@
 //
 // 위스퍼는 음악이나 효과음이 깔리면 대사를 통째로 건너뛸 때가 있음.
 // 자르는 위치를 바꿔서 들으면 놓치는 곳이 달라지므로, 이렇게 처리함.
-//   1. 오디오를 조용한 곳에서 짧게 잘라 듣는다 (1차)
-//   2. 다른 위치에서 잘라 한 번 더 듣는다 (2차)
+//   1. 오디오를 조용한 곳에서 짧게 잘라 듣는다
+//   2. 소리는 나는데 대사가 비었거나 결과가 이상한 곳만 골라, 다르게 잘라 다시 듣는다
 //   3. 두 결과를 단어 단위로 맞춰 보고, 한쪽만 들은 대사도 살린다
-//   4. 소리는 나는데 비어 있는 곳은 그 부분만 다시 듣는다
+// 전체를 두 번 들으면 시간이 두 배로 걸려서, 의심스러운 곳만 다시 듣는다.
 // 이 파일은 듣기와 합치기만 맡고, 화면과 번역은 script.js가 맡음.
 
 const STT = {
     RATE: 16000,            // 위스퍼가 쓰는 음질
-    FIRST: [18, 28],        // 1차: 18~28초 사이의 가장 조용한 곳에서 자름
-    SECOND: [10, 18],       // 2차: 10~18초 사이에서 자름
-    HOLE: 2,                // 이만큼(초) 비어 있으면 다시 들음
+    FIRST: [18, 28],        // 18~28초 사이의 가장 조용한 곳에서 자름
+    AGAIN: [8, 14],         // 다시 들을 때는 짧게 잘라야 음악에 묻힌 대사를 잡음
+    HOLE: 3,                // 이만큼(초) 비어 있으면 다시 들음
     RETRY: 3                // 한 조각이 실패했을 때 다시 시도하는 횟수
 };
 
@@ -48,8 +48,8 @@ function sttLoudness(pcm) {
     return out;
 }
 
-// 가장 조용한 곳에서 자르기. avoid: 1차에서 자른 위치 (2차는 그 근처를 피함)
-function sttWindows(loud, total, [min, max], avoid = []) {
+// 가장 조용한 곳에서 자르기
+function sttWindows(loud, total, [min, max]) {
     const cuts = [];
     let from = 0;
     while (total - from > max) {
@@ -58,7 +58,6 @@ function sttWindows(loud, total, [min, max], avoid = []) {
             const n = Math.round(t * 10);
             let level = 0;
             for (let k = -2; k <= 2; k++) level += loud[n + k] || 0;
-            if (avoid.some(a => Math.abs(a - t) < 2)) level = level * 3 + 0.01;
             if (level < low) { low = level; best = t; }
         }
         cuts.push(best);
@@ -100,7 +99,7 @@ function sttWords(data, from, length, dropped) {
     for (const seg of data.segments || []) {
         // *music*, [door opens], (laughs) 같은 소리 설명은 대사가 아님
         const text = seg.text.replace(/\*[^*]*\*|\[[^\]]*\]|\([^)]*\)|♪/g, ' ').replace(/\s+/g, ' ').trim();
-        if (/^((background |upbeat |dramatic )?(music|applause|laughter|laughs|silence|screams?|explosion)( playing)?[\s.,!]*)+$/i.test(text)) continue;
+        if (/^((background |upbeat |dramatic )?(music|applause|laughter|laughs|silence|screams?( of( the)?)?|explosion)( playing)?[\s.,!]*)+$/i.test(text)) continue;
         const start = Math.max(0, seg.start), end = Math.min(length, seg.end);
         if (!sttKey(text) || end <= start) continue;
 
@@ -199,10 +198,17 @@ function sttMerge(a, b, hintText, dropped) {
             if (why) dropped.push({ time: block[0].start, text: text(block), why });
             else out.push(...block);
         }
-        if (next) out.push(next);
+        if (next) out.push(sttPunct(next, a[pi + 1], b[pj]));
         i = pi + 1; j = pj + 1;
     }
     return out;
+}
+
+// 1차가 문장 부호를 빠뜨려 여러 문장이 붙었으면 2차의 부호를 빌려 옴
+function sttPunct(word, after, other) {
+    const missing = !/[.,?!;:\-…]["'”’]?$/.test(word.word) && /[.?!]$/.test(other.word);
+    const newSentence = !after || /^["'“‘]?\p{Lu}/u.test(after.word);
+    return missing && newSentence ? { ...word, word: word.word + other.word.slice(-1) } : word;
 }
 
 // 두 결과가 다른 곳에서 무엇을 남길지 정하기
@@ -244,6 +250,39 @@ function sttHoles(words, loud, total) {
         end = Math.max(end, w.end);
     }
     return holes;
+}
+
+// 다시 들을 구간 고르기: 비어 있는 곳 + 문장 부호 없이 뭉개진 곳
+function sttSpots(words, windows, loud, total) {
+    const spots = sttHoles(words, loud, total).map(([s, e]) => [Math.max(0, s - 2), Math.min(total, e + 2)]);
+    for (const [s, e] of windows) {
+        const inside = words.filter(w => w.start >= s && w.start < e);
+        if (inside.length >= 15 && inside.filter(w => /[.?!]["'”’]?$/.test(w.word)).length * 25 < inside.length) {
+            spots.push([Math.max(0, s - 4), Math.min(total, e - 4)]);
+        }
+    }
+    spots.sort((p, q) => p[0] - q[0]);
+    // 가까운 곳은 한 번에 듣기 (위스퍼는 짧게 보내도 30초 분량만큼 일하므로 조각 수를 줄임)
+    const joined = [];
+    for (const [s, e] of spots) {
+        const last = joined.at(-1);
+        if (last && (s < last[1] || e - last[0] <= STT.AGAIN[1])) last[1] = Math.max(last[1], e);
+        else joined.push([s, e]);
+    }
+    return joined.flatMap(([s, e]) =>
+        sttWindows(loud.slice(Math.floor(s * 10)), e - s, STT.AGAIN).map(([p, q]) => [s + p, s + q]));
+}
+
+// 앞뒤로 아무 말도 없는데 혼자 떠 있는 "Thank you." 같은 환청
+function sttIsLoneGhost(words, n, dropped) {
+    let a = n, b = n;
+    while (a > 0 && words[a].start - words[a - 1].end < 1.5) a--;
+    while (b < words.length - 1 && words[b + 1].start - words[b].end < 1.5) b++;
+    const group = words.slice(a, b + 1);
+    const alone = (a === 0 || words[a].start - words[a - 1].end > 5) && (b === words.length - 1 || words[b + 1].start - words[b].end > 5);
+    if (!alone || group.length > 6 || !sttIsGhost(group)) return false;
+    if (n === a) dropped.push({ time: group[0].start, text: group.map(w => w.word).join(' '), why: '혼자 떠 있는 환청' });
+    return true;
 }
 
 // ── 단어를 자막 줄로 묶기 ──
@@ -293,7 +332,7 @@ function sttLines(words) {
 
 // ── 한 트랙 듣기 ──
 // ask(wav, hint)     : 위스퍼에 보내고 응답(JSON)을 받아오는 함수 (script.js)
-// onProgress(0~1, 단계) : 진행 상황. 단계는 'first'(1차 듣기), 'second'(2차 듣기), 'holes'(빈 곳 다시 듣기)
+// onProgress(0~1, 단계) : 진행 상황. 단계는 'first'(듣기), 'second'(의심스러운 곳 다시 듣기)
 // parallel           : 동시에 보낼 개수 (로컬은 1)
 async function sttTranscribe(file, { ask, hint = '', onProgress = () => {}, parallel = 1 }) {
     const pcm = await sttDecode(file);
@@ -321,41 +360,37 @@ async function sttTranscribe(file, { ask, hint = '', onProgress = () => {}, para
         }
     };
 
-    const first = sttWindows(loud, total, STT.FIRST);
-    const second = sttWindows(loud, total, STT.SECOND, first.map(w => w[1]));
-    // 힌트는 1차에만 넣음. 2차까지 넣으면 힌트를 읊는 환청을 가려낼 수 없음
-    const all = first.length + second.length;
-    let done = 0;
-    const listenAll = async (windows, withHint, stage) => {
+    // 여러 조각을 동시에 보내고 순서대로 돌려받기
+    const listenAll = async (windows, withHint, boost, tick) => {
         const heard = [];
-        let cursor = 0;
-        onProgress(done / all * 0.9, stage);
+        let cursor = 0, done = 0;
+        tick(0);
         await Promise.all(Array.from({ length: parallel }, async () => {
             while (cursor < windows.length) {
                 const n = cursor++;
-                heard[n] = await listen(windows[n], withHint);
-                onProgress(++done / all * 0.9, stage); // 마지막 10%는 빈 곳 다시 듣기 몫
+                heard[n] = await listen(windows[n], withHint, boost);
+                tick(++done / windows.length);
             }
         }));
-        return heard.flat();
+        return heard;
     };
-    const a = await listenAll(first, true, 'first');
-    const b = await listenAll(second, false, 'second');
-    let words = sttMerge(a, b, hint, dropped);
 
-    // 비어 있는 곳만 다시 듣기
-    const holes = sttHoles(words, loud, total);
-    for (const [n, [from, to]] of holes.entries()) {
-        onProgress(0.9 + 0.1 * n / holes.length, 'holes');
-        for (let s = from; s < to; s += 25) {
-            const e = Math.min(to, s + 25);
-            const found = (await listen([Math.max(0, s - 0.5), Math.min(total, e + 0.5)], false, true))
-                .filter(w => w.start >= s - 0.2 && w.end <= e + 0.2);
-            if (!found.length || sttIsGhost(found)) continue;
-            words = [...words, ...found].sort((p, q) => p.start - q.start);
-        }
-    }
-    onProgress(1, 'holes');
+    const first = sttWindows(loud, total, STT.FIRST);
+    let words = (await listenAll(first, true, false, r => onProgress(r * 0.8, 'first'))).flat();
+
+    // 의심스러운 곳만 다시 듣고 합치기. 힌트는 넣지 않음 (넣으면 힌트를 읊는 환청을 가려낼 수 없음)
+    const spots = sttSpots(words, first, loud, total);
+    const again = await listenAll(spots, false, true, r => onProgress(0.8 + r * 0.2, 'second'));
+    spots.forEach(([from, to], n) => {
+        const inside = w => (w.start + w.end) / 2 >= from && (w.start + w.end) / 2 < to;
+        words = [
+            ...words.filter(w => (w.start + w.end) / 2 < from),
+            ...sttMerge(words.filter(inside), again[n], hint, dropped),
+            ...words.filter(w => (w.start + w.end) / 2 >= to)
+        ];
+    });
+    words = words.filter((w, n) => !sttIsLoneGhost(words, n, dropped));
+    onProgress(1, 'second');
     return { lines: sttLines(words), dropped };
 }
 
