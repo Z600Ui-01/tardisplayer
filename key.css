@@ -113,7 +113,10 @@
   box-shadow: none;
 }
 /* 구멍 22개에 딱 맞는 너비로 바꿔 잘리지 않게 */
-.is-capturing .speaker-holes { width: 220px; }
+.is-capturing .speaker-holes {
+  width: 220px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Ccircle cx='5' cy='5' r='2.5' fill='%23E6DDCB'/%3E%3C/svg%3E") 0 0 / 10px 10px;
+}
 /* 흐르던 제목은 처음 위치로 */
 .is-capturing .title-line { animation: none !important; transform: none !important; }
 .is-capturing .progress-track, .is-capturing .progress-thumb { box-shadow: none; }

@@ -309,7 +309,8 @@
 .speaker-holes {
   width: 100%;
   height: round(down, 100cqh - 28px, 10px);
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Ccircle cx='5' cy='5' r='2.5' fill='%23E6DDCB'/%3E%3C/svg%3E") 0 0 / 10px 10px space;
+/* 구멍 22개를 한 줄로 그려 아래로 되풀이. 칸을 옆으로 되풀이하면 사파리에서 끝이 잘림 */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='224' height='10' viewBox='0 0 224 10' preserveAspectRatio='none'%3E%3Cpath d='M5 5H219.1' stroke='%23E6DDCB' stroke-width='5' stroke-linecap='round' stroke-dasharray='0 10.19'/%3E%3C/svg%3E") 0 0 / 100% 10px repeat-y;
 }
 @container (max-height: 57px) { .speaker-holes { display: none; } }
 
@@ -402,9 +403,10 @@
   gap: 18px;
   background: var(--cream);
 }
-.controls { flex-shrink: 0; }
-.controls.key-row .key { flex: 0 0 68px; }
-.controls.key-row .key--blue { flex-basis: 100px; }
+/* 사파리는 flex-basis로 준 너비를 묶음 전체 너비에 넣지 않아 옆의 시간과 겹치므로, width로 직접 정함 */
+.controls { flex: none; width: 232px; } /* 68 + 100 + 68 - 겹친 테두리 4 */
+.controls.key-row .key { flex: none; width: 68px; }
+.controls.key-row .key--blue { width: 100px; }
 .player-time {
   min-width: 40px;
   font: var(--type-time);
