@@ -94,7 +94,7 @@ function sttJoinTokens(tokens) {
     return out;
 }
 
-function sttWords(data, from, length, dropped) {
+function sttWords(data, from, length, dropped, hint = '') {
     const list = [];
     for (const seg of data.segments || []) {
         // *music*, [door opens], (laughs) 같은 소리 설명은 대사가 아님
@@ -110,6 +110,11 @@ function sttWords(data, from, length, dropped) {
         }
 
         const words = text.split(' ').filter(sttKey);
+        // 힌트를 읊은 환청은 다른 대사와 섞이기 전에 여기서 거름
+        if (sttIsHintEcho(words.map(word => ({ word, key: sttKey(word) })), hint)) {
+            dropped.push({ time: from + start, text, why: '힌트를 읊음' });
+            continue;
+        }
         // 실제 단어 시간이 있으면 쓰고, 없거나 개수가 안 맞으면 글자 수로 나눔
         let timed = seg.words ? sttJoinTokens(seg.words)
             : (data.words || []).filter(w => (w.start + w.end) / 2 >= seg.start && (w.start + w.end) / 2 < seg.end);
@@ -176,11 +181,18 @@ function sttIsGhost(words) {
     return STT_GHOSTS.includes(words.map(w => w.key).join(' '));
 }
 
-// 힌트에 적은 이름을 순서대로 읊기만 한 경우 (힌트 환청)
+// 힌트에 적은 이름을 읊기만 한 경우 (힌트 환청). 이름이 든 진짜 대사는 건드리지 않음
+//   지움: "TARDIS, Time Lord, Gallifrey," / "Dalek, Davros, Cyberman"
+//   남김: "The Daleks!" / "Sarah! Leela!" / "Davros created the Daleks."
 function sttIsHintEcho(words, hintText) {
-    if (!hintText || words.length < 4) return false;
-    const hint = ' ' + hintText.split(/[\s,]+/).map(sttKey).filter(Boolean).join(' ') + ' ';
-    return hint.includes(' ' + words.map(w => w.key).join(' ') + ' ');
+    if (!hintText) return false;
+    const plain = t => t.split(/\s+/).map(sttKey).filter(Boolean).join(' ');
+    const names = hintText.split(',').map(plain).filter(Boolean);
+    const text = words.map(w => w.word ?? w.key).join(' ');
+    const said = text.split(/[,.]/).map(plain).filter(Boolean);
+    if (said.length >= 3 && said.filter(t => names.includes(t)).length >= said.length - 1) return true;
+    const all = words.map(w => w.key).join(' ');
+    return words.length >= 4 && (' ' + names.join(' ') + ' ').includes(' ' + all + ' ');
 }
 
 function sttMerge(a, b, hintText, dropped) {
@@ -340,7 +352,7 @@ async function sttTranscribe(file, { ask, hint = '', onProgress = () => {}, para
     const loud = sttLoudness(pcm);
     const dropped = [];
 
-    const listen = async ([from, to], withHint, boost) => {
+    const listen = async ([from, to], boost) => {
         const part = pcm.subarray(Math.round(from * STT.RATE), Math.round(to * STT.RATE));
         if (part.length < STT.RATE * 0.2) return [];
         let gain = 1;
@@ -352,7 +364,7 @@ async function sttTranscribe(file, { ask, hint = '', onProgress = () => {}, para
         const wav = sttWav(part, gain);
         for (let tries = 1; ; tries++) {
             try {
-                return sttWords(await ask(wav, withHint ? hint : ''), from, to - from, dropped);
+                return sttWords(await ask(wav, hint), from, to - from, dropped, hint);
             } catch (e) {
                 if (e.fatal || tries >= STT.RETRY) throw e; // 키 오류 등은 바로 알림
                 await new Promise(r => setTimeout(r, 1500 * tries));
@@ -361,14 +373,14 @@ async function sttTranscribe(file, { ask, hint = '', onProgress = () => {}, para
     };
 
     // 여러 조각을 동시에 보내고 순서대로 돌려받기
-    const listenAll = async (windows, withHint, boost, tick) => {
+    const listenAll = async (windows, boost, tick) => {
         const heard = [];
         let cursor = 0, done = 0;
         tick(0);
         await Promise.all(Array.from({ length: parallel }, async () => {
             while (cursor < windows.length) {
                 const n = cursor++;
-                heard[n] = await listen(windows[n], withHint, boost);
+                heard[n] = await listen(windows[n], boost);
                 tick(++done / windows.length);
             }
         }));
@@ -376,11 +388,11 @@ async function sttTranscribe(file, { ask, hint = '', onProgress = () => {}, para
     };
 
     const first = sttWindows(loud, total, STT.FIRST);
-    let words = (await listenAll(first, true, false, r => onProgress(r * 0.8, 'first'))).flat();
+    let words = (await listenAll(first, false, r => onProgress(r * 0.8, 'first'))).flat();
 
-    // 의심스러운 곳만 다시 듣고 합치기. 힌트는 넣지 않음 (넣으면 힌트를 읊는 환청을 가려낼 수 없음)
+    // 의심스러운 곳만 다시 듣고 합치기
     const spots = sttSpots(words, first, loud, total);
-    const again = await listenAll(spots, false, true, r => onProgress(0.8 + r * 0.2, 'second'));
+    const again = await listenAll(spots, true, r => onProgress(0.8 + r * 0.2, 'second'));
     spots.forEach(([from, to], n) => {
         const inside = w => (w.start + w.end) / 2 >= from && (w.start + w.end) / 2 < to;
         words = [
@@ -394,4 +406,71 @@ async function sttTranscribe(file, { ask, hint = '', onProgress = () => {}, para
     return { lines: sttLines(words), dropped };
 }
 
-if (typeof module !== 'undefined') module.exports = { STT, sttWords, sttMerge, sttLines, sttWindows, sttLoudness, sttHoles, sttTranscribe, sttTrimLoop, sttIsHintEcho };
+// ── 간편 모드용: 조용하다가 시작되는 대사만 다시 듣기 ──
+// 위스퍼는 조용하거나 음악만 나오다가 말이 시작되면 그 구간을 통째로 건너뛰곤 함.
+// (맨 처음, 새 파트의 시작, 장면 전환) 자막이 비어 있는데 소리가 나는 곳만,
+// 소리가 시작되는 지점부터 짧게 잘라 다시 들음. 나머지 자막은 건드리지 않음
+function sttQuietStarts(lines, loud, total) {
+    const HOLE = 4;
+    const sorted = [...loud].sort((p, q) => p - q);
+    const level = Math.max(0.004, sorted[Math.floor(sorted.length * 0.5)] * 0.35);
+    const found = [];
+    let end = 0;
+    for (const next of [...lines, { start: total, end: total }]) {
+        if (next.start - end >= HOLE) {
+            let a = Math.ceil(end * 10), b = Math.floor(next.start * 10);
+            while (a < b && loud[a] <= level) a++; // 앞뒤의 조용한 부분은 빼기
+            while (b > a && loud[b - 1] <= level) b--;
+            if (b - a >= 10) {
+                const from = Math.max(end, a / 10 - 0.4), to = Math.min(total, next.start + 0.3, b / 10 + 0.4);
+                found.push(...sttWindows(loud.slice(Math.floor(from * 10)), to - from, STT.AGAIN).map(([p, q]) => [from + p, from + q, end, next.start]));
+            }
+        }
+        end = Math.max(end, next.end);
+    }
+    return found;
+}
+
+// lines: 이 트랙의 자막(트랙 안 시간). 새로 찾은 줄만 돌려줌
+async function sttFillQuiet(file, lines, { ask, hint = '', onProgress = () => {}, parallel = 1 }) {
+    const pcm = await sttDecode(file);
+    const total = pcm.length / STT.RATE;
+    const loud = sttLoudness(pcm);
+    const spots = sttQuietStarts(lines, loud, total);
+    const heard = [];
+    let cursor = 0, done = 0;
+    await Promise.all(Array.from({ length: parallel }, async () => {
+        while (cursor < spots.length) {
+            const n = cursor++;
+            const [from, to, after, before] = spots[n];
+            onProgress(done / spots.length);
+            try {
+                const data = await ask(sttWav(pcm.subarray(Math.round(from * STT.RATE), Math.round(to * STT.RATE))), hint); // 이름을 바로 듣도록 힌트를 함께 보냄
+                heard[n] = sttWords(data, from, to - from, [], hint).filter(w => w.start >= after - 0.1 && (w.start + w.end) / 2 < before);
+            } catch (e) {
+                console.warn('다시 듣기 실패 (기존 자막은 그대로 씀):', e.message);
+                heard[n] = [];
+            }
+            done++;
+        }
+    }));
+    // 바로 앞뒤 자막에 이미 있는 말은 빼기
+    const near = (t, w) => lines.some(l => Math.abs(l.start - w.start) < 3 && sttKeyText(l.text).startsWith(t) || Math.abs(l.end - w.end) < 3 && sttKeyText(l.text).endsWith(t));
+    const same = (a, b) => { // 이어진 두 조각이 같은 말을 두 번 들은 경우
+        const [p, q] = [sttKeyText(a.text), sttKeyText(b.text)];
+        return b.start - a.start < 5 && (p === q || p.startsWith(q + ' ') || p.endsWith(' ' + q));
+    };
+    return sttLines(heard.flat())
+        .filter((l, i, all) => i === 0 || !same(all[i - 1], l))
+        .filter(l => !STT_GHOSTS.includes(sttKeyText(l.text)) && !near(sttKeyText(l.text), l))
+        .filter(l => !sttIsHintEcho(l.text.split(' ').map(word => ({ word, key: sttKey(word) })), hint))
+        .map(l => { // 말이 나오기 전의 조용한 부분까지 자막이 떠 있지 않게
+            let start = l.start;
+            while (start < l.end - 0.8 && (loud[Math.floor(start * 10)] || 0) < 0.004) start += 0.1;
+            return { ...l, start };
+        });
+}
+
+const sttKeyText = text => text.split(/\s+/).map(sttKey).filter(Boolean).join(' ');
+
+if (typeof module !== 'undefined') module.exports = { sttFillQuiet, sttQuietStarts, STT, sttWords, sttMerge, sttLines, sttWindows, sttLoudness, sttHoles, sttTranscribe, sttTrimLoop, sttIsHintEcho };

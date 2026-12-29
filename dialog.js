@@ -137,7 +137,7 @@ const SETTINGS_DIALOGS = {
                     <label class="key"><input type="radio" name="sttMode" value="simple" checked><span class="key-face"><span>간편</span><span class="light"></span></span></label>
                     <label class="key"><input type="radio" name="sttMode" value="precise"><span class="key-face"><span>정밀</span><span class="light"></span></span></label>
                 </div>
-                <p class="field-help">간편: 약 15분. 한 번만 듣습니다.<br>정밀: 약 1시간. 놓친 대사를 다시 찾습니다.<br>2시간 분량 기준이며, 컴퓨터에 따라 달라집니다.</p>
+                <p class="field-help">간편: 약 15분. 빠르게 한 번 듣습니다.<br>정밀: 약 1시간. 놓친 대사를 다시 찾습니다.<br>2시간 분량 기준이며, 컴퓨터에 따라 달라집니다.</p>
             </fieldset>
             <div class="field">
                 <label class="field-label" for="anthropicInput">Anthropic API 키</label>

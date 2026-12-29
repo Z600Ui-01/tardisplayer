@@ -1,6 +1,6 @@
 // ── 음성 인식(STT) 간편 모드 ──
-// 누락 체크를 넣기 전의 처음 방식. 트랙을 통째로 한 번만 보내서 빠르지만,
-// 음악에 묻힌 대사가 빠지거나 필터가 진짜 대사를 지울 수 있음. 꼼꼼한 방식은 stt.js(정밀)
+// 처음 방식 그대로 트랙을 통째로 한 번 보낸 뒤, 조용하다가 시작되는 곳만 다시 들음.
+// 빠르지만 대사 중간에 빠진 부분은 남을 수 있음. 꼼꼼한 방식은 stt.js(정밀)
 // 설정값(sttEngine, openaiKey, whisperPrompt 등)과 화면 표시는 script.js의 것을 씀
 
 async function transcribeTrack(file, offsetSec) {
@@ -61,163 +61,53 @@ async function transcribeTrack(file, offsetSec) {
             return { start, end, text: seg.text.trim(), words: seg.words || [] };
         });
 
-    // 중복/밀림 필터
+    // ── 환청 거르기 ──
+    // 단어가 아니라 말의 모양으로 구분함. 문맥 없이 이름만 읊거나 끝없이 되풀이하면 환청,
+    // 문장 속에 들어 있거나 몇 번 외치는 것("The Daleks!", "Exterminate!" 네 번)은 진짜 대사
     let filtered = [];
+    let sameCount = 0;
+    const plain = text => text.split(/\s+/).map(sttKey).filter(Boolean).join(' ');
+    const drop = (seg, why) => console.log(`[간편] ${why}:`, seg.text.slice(0, 80));
 
-    // 필터링 파이프라인 분리
-    if (sttEngine === 'local') {
-        // ── [로컬 전용] 강력한 연속 환청(루프) 제거 필터 ──
-        let repeatCount = 0;
-        for (let i = 0; i < raw.length; i++) {
-            const seg = raw[i];
-            if (!seg.text || seg.end <= seg.start) continue;
+    for (const seg of raw) {
+        if (!sttKey(seg.text) || seg.end <= seg.start) continue;
+        const prev = filtered[filtered.length - 1];
+        const now = plain(seg.text);
 
-            if (filtered.length > 0) {
-                const prev = filtered[filtered.length - 1];
-                const cleanCurrent = seg.text.replace(/[^a-zA-Z]/g, '').toLowerCase();
-                const cleanPrev = prev.text.replace(/[^a-zA-Z]/g, '').toLowerCase();
-
-                if (cleanCurrent === cleanPrev) {
-                    repeatCount++;
-                    // 똑같은 문장이 3번 이상 연속으로 들어오면 환청 루프로 간주하고 버림
-                    if (repeatCount >= 2) {
-                        console.log('🚨 [로컬] 무한 루프 환청 차단:', seg.text);
-                        continue; 
-                    }
-                } else {
-                    repeatCount = 0; 
-                }
-                if (seg.start < prev.end - 0.5) continue;
-            }
-            filtered.push(seg);
+        // 힌트에 적은 이름을 줄줄이 읊은 경우
+        if (sttIsHintEcho(seg.text.split(/\s+/).filter(sttKey).map(word => ({ word, key: sttKey(word) })), whisperPrompt)) {
+            drop(seg, '힌트를 읊음');
+            continue;
         }
-    } else {
-        // ── [API 전용] 기존 중복/밀림 필터 ──
-        for (let i = 0; i < raw.length; i++) {
-            const seg = raw[i];
-            if (!seg.text) continue;
-            if (seg.end <= seg.start) continue;
-            if (filtered.length > 0) {
-                const prev = filtered[filtered.length - 1];
-                if (seg.text === prev.text && Math.abs(seg.start - prev.start) < 2) continue;
-                if (seg.start < prev.end - 0.5) continue;
-                if (seg.text === prev.text && seg.start < prev.end + 5) continue;
-            }
-            filtered.push(seg);
+        if (['to be continued', 'thank you for watching', 'thanks for watching'].includes(now)) {
+            drop(seg, '환청 문구');
+            continue;
         }
-    }
 
-    filtered.forEach(seg => {
-        seg.text = seg.text
-            .replace(/\bcanine\b/gi, 'K9')
-            .replace(/\bK-9\b/g, 'K9');
-    });
-
-    filtered.forEach(seg => {
-    // 같은 글자 8번 이상 연속 → 3번으로 줄이기
-    seg.text = seg.text
-        .replace(/(.)\1{7,}/gi, '$1$1$1');
-
-    // 단어 연속 반복 8번 이상 → 제거
-    seg.text = seg.text
-        .replace(/(\b\w+\b)(?:\s+\1){7,}/gi, '')
-        .replace(/([\uAC00-\uD7A3])\1{7,}/g, '')
-        .trim();
-    
-    // 구문 반복 8번 이상 → 제거
-    seg.text = seg.text
-        .replace(/(.{4,}?[.!?])\s*(\1\s*){7,}/gi, '')
-        .trim();
-
-    // 동일 구문 반복 환청 감지 (숫자 제거 후 같은 구문이 5번 이상 반복)
-    const stripped = seg.text.replace(/\d+/g, '').trim();
-    const phrases = stripped.split(/[,.]/).map(s => s.trim()).filter(s => s.length > 0);
-    if (phrases.length >= 5) {
-        const unique = new Set(phrases);
-        if (unique.size <= 2) {
-            console.log('구문 반복 환청 제거:', seg.text.slice(0, 50) + '...');
-            seg.text = '';
-        }
-    }
-});
-
-filtered = filtered.filter(seg => seg.text.length > 0);
-
-    // ── 프롬프트 환청 필터 ──
-const promptWords = new Set(
-    whisperPrompt.toLowerCase()
-        .split(/[,\s.;]+/)
-        .filter(w => w.length > 0)
-);
-
-filtered = filtered.filter(seg => {
-    const words = seg.text.split(/\s+/)
-        .map(w => w.toLowerCase().replace(/[.,!?'"]/g, ''))
-        .filter(w => w.length > 0);
-    
-    if (words.length === 0) return false;
-    
-    // 1. 프롬프트 단어 비율 체크
-    // 정확 매칭 우선, 부분 매칭은 w가 4글자 이상이고 pw를 포함할 때만
-    const promptHits = words.filter(w => {
-        if (promptWords.has(w)) return true;
-        if (w.length >= 5) {
-            for (const pw of promptWords) {
-                if (pw.length >= 4 && w.includes(pw)) return true;
+        if (prev) {
+            const same = now === plain(prev.text);
+            // 같은 말이 같은 자리에 두 번 나온 경우
+            if (same && Math.abs(seg.start - prev.start) < 0.5) continue;
+            // 똑같은 줄이 여덟 번 넘게 이어지면 무한 반복
+            sameCount = same ? sameCount + 1 : 0;
+            if (sameCount >= 8) {
+                drop(seg, '끝없는 반복');
+                continue;
             }
+            // 앞줄의 끝 시간이 너무 길게 잡혀 겹치면, 대사를 버리지 않고 앞줄의 시간을 줄임
+            if (seg.start < prev.end && seg.start > prev.start) prev.end = seg.start;
         }
-        return false;
-    }).length;
-    const ratio = promptHits / words.length;
-    
-    // 짧은 segment(3단어 이하)는 우연 매치 위험이 커서 80% 이상일 때만 제거
-    const threshold = words.length <= 3 ? 0.8 : 0.6;
-    if (ratio >= threshold && promptHits >= 2) {
-        console.log('프롬프트 환청 제거 (비율 ' + Math.round(ratio*100) + '%):', seg.text.slice(0, 80));
-        return false;
-    }
-    
-    // 2. 짧은 구절 반복 감지 (1~4단어 패턴이 4회 이상 반복)
-    let repetitionFound = false;
-    for (let patternLen = 1; patternLen <= 4 && !repetitionFound; patternLen++) {
-        if (words.length < patternLen * 4) continue;
-        for (let start = 0; start < patternLen; start++) {
-            const pattern = words.slice(start, start + patternLen).join(' ');
-            let repeats = 1;
-            for (let i = start + patternLen; i + patternLen <= words.length; i += patternLen) {
-                if (words.slice(i, i + patternLen).join(' ') === pattern) {
-                    repeats++;
-                } else {
-                    break;
-                }
-            }
-            if (repeats >= 4) {
-                console.log('반복 환청 제거 (' + repeats + '회, "' + pattern + '"):', seg.text.slice(0, 80));
-                repetitionFound = true;
-                break;
-            }
-        }
-    }
-    if (repetitionFound) return false;
-    
-    return true;
-});
 
-    // ── 환청 블랙리스트 ──
-    filtered = filtered.filter(seg => {
-    const hallucinationBlacklist = [
-    'to be continued',
-    'thank you for watching',
-    'the end',
-    'end',
-    ];
-    const cleaned = seg.text.trim().toLowerCase().replace(/[.,!?]+$/, '');
-    if (hallucinationBlacklist.includes(cleaned)) {
-        console.log('환청 제거:', seg.text);
-        return false;
+        // 한 줄 안에서 같은 말이 여덟 번 넘게 되풀이되면 세 번만 남김
+        const cut = [];
+        const kept = sttTrimLoop(seg.text.split(/\s+/).filter(sttKey).map(word => ({ word, key: sttKey(word), start: seg.start })), cut);
+        if (cut.length) {
+            drop(seg, '끝없는 반복을 줄임');
+            seg.text = kept.map(w => w.word).join(' ');
+            seg.words = []; // 아래에서 원래 단어로 되돌아가지 않게
+        }
+        filtered.push(seg);
     }
-    return true;
-    });
 
 // ── 파편화된 세그먼트 강제 병합 (로컬 위스퍼 전용) ──
     if (sttEngine === 'local') {
@@ -305,6 +195,9 @@ const forceSplit = bufDuration >= 7;  // 7초 누적되면 강제 분할
         }
     }
 
+    split.forEach(line => {
+        line.text = line.text.replace(/\bcanine\b/gi, 'K9').replace(/\bK-9\b/g, 'K9');
+    });
     return split;
 
 }
@@ -339,6 +232,23 @@ async function transcribeSimple(files) {
         setStatus('Listening ' + (i + 1) + '/' + files.length, i / files.length);
         const subs = await transcribeTrack(files[i], offset);
         allSubs = allSubs.concat(subs);
+
+        // [추가] 맨 처음이나 장면 전환처럼 조용하다가 시작되는 대사만 다시 듣기 (stt.js)
+        try {
+            const inTrack = subs.map(s => ({ start: s.start - offset, end: s.end - offset, text: s.text }));
+            const found = await sttFillQuiet(files[i], inTrack, {
+                ask: askWhisper,
+                hint: whisperPrompt,
+                parallel: sttEngine === 'local' ? 1 : 6,
+                onProgress: r => showStage('second', i + 1, files.length, (i + 0.8 + r * 0.2) / files.length)
+            });
+            if (found.length) {
+                console.log(`[${files[i].name}] 조용한 곳 뒤에서 찾은 대사 ${found.length}줄`, found);
+                allSubs = allSubs.concat(found.map(l => ({ ...l, start: l.start + offset, end: l.end + offset }))).sort((a, b) => a.start - b.start);
+            }
+        } catch (e) {
+            console.warn('조용한 곳 다시 듣기를 건너뜀:', e);
+        }
 
         // 이 트랙의 실제 길이를 구해서 다음 오프셋에 반영
         const duration = await getAudioDuration(files[i]);

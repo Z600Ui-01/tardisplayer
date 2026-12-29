@@ -194,6 +194,8 @@ async function translateSubtitles(subs) {
     const batchSize = 25;
     const PARALLEL = 4; // 동시에 번역할 묶음 수. 묶음끼리는 서로 영향을 주지 않음
     let translatedCount = 0;
+    let restUntil = 0;  // 요청이 너무 많다고 하면 모두 이 시각까지 쉼
+    let stopped = false; // 키 오류가 나면 남은 묶음을 보내지 않음
 
     const translateBatch = async i => {
         const batch = subs.slice(i, i + batchSize);
@@ -201,11 +203,13 @@ async function translateSubtitles(subs) {
         const expectedCount = batch.length;
 
         let attempts = 0;
+        let busy = 0; // 붐벼서 거절된 횟수. 번역 실패로 세지 않음
         let success = false;
 
-        while (attempts < 3 && !success) {
+        while (attempts < 3 && !success && !stopped) {
             attempts++;
             try {
+                while (Date.now() < restUntil) await new Promise(r => setTimeout(r, 500));
                 const userMsg = attempts === 1
                     ? '다음 자막을 한국어로 번역해.\n규칙: 각 번호는 ---로 구분된 독립된 대사임. 번호 하나당 번역 결과도 정확히 하나. 절대 합치지 말 것. 번호|번역 형식으로만 응답.\n총 ' + expectedCount + '개 번호를 빠짐없이 출력할 것.\n\n' + numberedLines
                     : '다음 자막을 한국어로 번역해.\n\n⚠️ 중요: 이전 시도에서 번호가 밀리는 오류가 발생함.\n- 입력 번호와 출력 번호가 반드시 1:1 대응해야 함\n- 예시: 입력이 5|Hello 이면 출력도 반드시 5|안녕\n- 두 줄을 합쳐서 번역하지 말 것\n- 총 ' + expectedCount + '개 전부 출력할 것\n- 번호|번역 형식으로만 응답\n\n' + numberedLines;
@@ -241,7 +245,9 @@ async function translateSubtitles(subs) {
                     const errData = await res.json().catch(() => ({}));
                    const status = res.status;
                  const msg = errData.error?.message || '키 오류 또는 문제 발생';
-                 throw new Error(`Anthropic 에러 (${status}): ${msg}`);
+                 const error = new Error(`Anthropic 에러 (${status}): ${msg}`);
+                 error.busy = status === 429 || status >= 500;
+                 throw error;
                 }
 
                 const data = await res.json();
@@ -284,7 +290,14 @@ async function translateSubtitles(subs) {
             } catch (err) {
                   console.error('번역 배치 실패:', i, err);
                   if (err.message.includes('401') || err.message.includes('403')) {
+                      stopped = true;
                       throw err; 
+                  }
+                  if (err.busy && busy < 6) { // 5초, 10초, 20초, 30초… 쉬었다가 다시
+                      restUntil = Math.max(restUntil, Date.now() + Math.min(30, 5 * 2 ** busy) * 1000);
+                      busy++;
+                      attempts--;
+                      continue;
                   }
                   if (attempts >= 3) success = true;
                   else await new Promise(r => setTimeout(r, 2000 * attempts)); // 잠깐 붐빌 때는 쉬었다가 다시
@@ -297,7 +310,7 @@ async function translateSubtitles(subs) {
     showStage('translate', 0, subs.length, 0);
     const starts = subs.map((_, n) => n).filter(n => n % batchSize === 0);
     await Promise.all(Array.from({ length: PARALLEL }, async () => {
-        while (starts.length) await translateBatch(starts.shift());
+        while (starts.length && !stopped) await translateBatch(starts.shift());
     }));
 
     // 최종 누락분 재시도
